@@ -35,6 +35,7 @@ async function createWindow() {
     minWidth: 1000,
     minHeight: 650,
     title: 'FTPFlix Desktop',
+    icon: path.join(__dirname, 'build-assets', 'icon.ico'),
     backgroundColor: '#0b0d12',
     autoHideMenuBar: true,
     webPreferences: {

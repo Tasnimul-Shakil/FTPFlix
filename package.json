@@ -1,12 +1,12 @@
 {
   "name": "ftpflix-desktop",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "FTPFlix Multi-Server ISP/BDIX Movie & TV Series Instant Streamer",
   "main": "electron-main.js",
   "scripts": {
     "start": "electron .",
     "server": "node server.js",
-    "build:exe": "electron-builder --win portable"
+    "build:exe": "electron-builder --win nsis"
   },
   "build": {
     "appId": "com.ftpflix.desktop",
@@ -18,11 +18,14 @@
       "electron-main.js",
       "server.js",
       "public/**/*",
+      "build-assets/**/*",
       "package.json",
       "!ftp app/**",
       "!downloads/**",
       "!data/**",
       "!.agents/**",
+      "!FINAL_OUTPUT/**",
+      "!assets/**",
       "!dist/**"
     ],
     "asarUnpack": [
@@ -30,18 +33,24 @@
       "**/ffprobe-static/**"
     ],
     "win": {
+      "icon": "build-assets/icon.ico",
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
-      ],
-      "signAndEditExecutable": false
+      ]
     },
-    "portable": {
-      "artifactName": "FTPFlix-Desktop-Portable.exe"
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FTPFlix",
+      "uninstallDisplayName": "FTPFlix Desktop",
+      "artifactName": "FTPFlix-Desktop-Setup.exe"
     }
   },
   "dependencies": {

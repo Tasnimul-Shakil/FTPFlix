@@ -8,7 +8,7 @@
 
 | Platform | Download Link | How to Use |
 |---|---|---|
-| 💻 **Windows (PC / Laptop)** | [**⬇️ Download FTPFlix-Desktop-Portable.exe**](https://github.com/Tasnimul-Shakil/FTPFlix/releases/latest/download/FTPFlix-Desktop-Portable.exe) | Just download & double-click! *(No Node.js or installation needed)* |
+| 💻 **Windows (PC / Laptop)** | [**⬇️ Download FTPFlix-Desktop-Setup.exe**](https://github.com/Tasnimul-Shakil/FTPFlix/releases/latest/download/FTPFlix-Desktop-Setup.exe) | Full Windows Installer — adds Desktop & Start Menu shortcuts + Uninstaller! |
 | 📱 **Android (Mobile)** | [**⬇️ Download FTPFlix-Mobile.apk**](https://github.com/Tasnimul-Shakil/FTPFlix/releases/latest/download/FTPFlix-Mobile.apk) | Download, tap to install, and open over your ISP Wi-Fi! |
 
 > 📦 You can also view all versions on the **[GitHub Releases Page](https://github.com/Tasnimul-Shakil/FTPFlix/releases)**.
@@ -18,8 +18,8 @@
 ## 🇧🇩 বাংলায় একদম সহজ ব্যবহারবিধি (Quick Start)
 
 ### 💻 পিসি / ল্যাপটপে (Windows) চালানোর নিয়ম:
-1. উপরের **[Download FTPFlix-Desktop-Portable.exe](https://github.com/Tasnimul-Shakil/FTPFlix/releases/latest/download/FTPFlix-Desktop-Portable.exe)** লিংকে ক্লিক করে `.exe` ফাইলটি ডাউনলোড করুন।
-2. ফাইলটিতে ডাবল-ক্লিক করলেই সরাসরি **FTPFlix** ওপেন হয়ে যাবে! *(কোনো ইনস্টলেশন বা Node.js লাগবে না)*।
+1. উপরের **[Download FTPFlix-Desktop-Setup.exe](https://github.com/Tasnimul-Shakil/FTPFlix/releases/latest/download/FTPFlix-Desktop-Setup.exe)** লিংকে ক্লিক করে ইনস্টলার `.exe` ফাইলটি ডাউনলোড করুন।
+2. ফাইলটিতে ডাবল-ক্লিক করে **Next → Install** দিলেই পিসিতে **FTPFlix** ইনস্টল হয়ে যাবে (ডেক্সটপ শর্টকাট, স্টার্ট মেনু ও আনইনস্টল অপশনসহ)!
    - *(যদি Windows SmartScreen ওয়ার্নিং দেখায়, তাহলে **More info → Run anyway** ক্লিক করুন।)*
 3. আপনার ISP Wi-Fi/LAN-এ কানেক্টেড থেকে **`+ Add / Manage Servers → Auto-Scan`** ক্লিক করে আপনার নেটওয়ার্কের FTP সার্ভারগুলো যুক্ত করে নিন।
 

@@ -2502,7 +2502,7 @@ function createAppServer() {
         try {
           let tag = '';
           let exeUrl = null;
-          let fileName = 'FTPFlix-Desktop-Portable.exe';
+          let fileName = 'FTPFlix-Desktop-Setup.exe';
           let sizeBytes = 0;
           let notes = '';
 
@@ -2521,7 +2521,7 @@ function createAppServer() {
             const m = loc.match(/\/releases\/tag\/([^/?#]+)/);
             if (m) {
               tag = m[1].trim();
-              exeUrl = `https://github.com/Tasnimul-Shakil/FTPFlix/releases/download/${tag}/FTPFlix-Desktop-Portable.exe`;
+              exeUrl = `https://github.com/Tasnimul-Shakil/FTPFlix/releases/download/${tag}/FTPFlix-Desktop-Setup.exe`;
             }
           } catch {}
 
