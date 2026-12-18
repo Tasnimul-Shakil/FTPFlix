@@ -1,3 +1,4 @@
+const path = require('node:path');
 const { app, BrowserWindow, Menu } = require('electron');
 
 // Enable GPU hardware video decoding & smooth rendering
@@ -7,6 +8,10 @@ app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('enable-accelerated-video-decode');
 
 process.env.DHAKAFLIX_DESKTOP = '1';
+if (app.isPackaged) {
+  process.env.FTPFLIX_DATA_DIR = path.join(app.getPath('userData'), 'data');
+  process.env.FTPFLIX_DOWNLOADS_DIR = path.join(app.getPath('downloads'), 'FTPFlix');
+}
 const { startServer, stopAllStreams, pauseAllDownloadsForExit } = require('./server');
 
 let mainWindow = null;
@@ -29,7 +34,7 @@ async function createWindow() {
     height: 840,
     minWidth: 1000,
     minHeight: 650,
-    title: 'DhakaFlix Desktop',
+    title: 'FTPFlix Desktop',
     backgroundColor: '#0b0d12',
     autoHideMenuBar: true,
     webPreferences: {

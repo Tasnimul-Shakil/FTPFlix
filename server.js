@@ -8,12 +8,18 @@ let ffmpegPath = null;
 let ffprobePath = null;
 try { ffmpegPath = require('ffmpeg-static'); } catch {}
 try { ffprobePath = require('ffprobe-static').path; } catch {}
+if (ffmpegPath && ffmpegPath.includes('app.asar') && !ffmpegPath.includes('app.asar.unpacked')) {
+  ffmpegPath = ffmpegPath.replace('app.asar', 'app.asar.unpacked');
+}
+if (ffprobePath && ffprobePath.includes('app.asar') && !ffprobePath.includes('app.asar.unpacked')) {
+  ffprobePath = ffprobePath.replace('app.asar', 'app.asar.unpacked');
+}
 
 const PORT = Number(process.env.PORT) || 3456;
 const ROOT_DIR = __dirname;
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
-const DATA_DIR = path.join(ROOT_DIR, 'data');
-const DOWNLOADS_DIR = path.join(ROOT_DIR, 'downloads');
+const DATA_DIR = process.env.FTPFLIX_DATA_DIR || path.join(ROOT_DIR, 'data');
+const DOWNLOADS_DIR = process.env.FTPFLIX_DOWNLOADS_DIR || path.join(ROOT_DIR, 'downloads');
 const INDEX_FILE = path.join(DATA_DIR, 'library-index.json');
 const USER_DATA_FILE = path.join(DATA_DIR, 'user-data.json');
 const TRENDING_CACHE_FILE = path.join(DATA_DIR, 'trending-cache.json');
