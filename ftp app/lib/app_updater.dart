@@ -22,6 +22,8 @@ class UpdateInfo {
 
 class AppUpdater {
   static const MethodChannel _channel = MethodChannel('com.ftpflix.updater');
+  static const String _releaseLatestWebUrl =
+      'https://github.com/Tasnimul-Shakil/FTPFlix/releases/latest';
   static const String _releaseApiUrl =
       'https://api.github.com/repos/Tasnimul-Shakil/FTPFlix/releases/latest';
 
@@ -50,42 +52,68 @@ class AppUpdater {
   static Future<UpdateInfo?> checkForUpdate() async {
     try {
       final currentVersion = await getCurrentVersion();
-      final res = await http
-          .get(
-            Uri.parse(_releaseApiUrl),
-            headers: const {
-              'Accept': 'application/vnd.github+json',
-              'User-Agent': 'FTPFlix-Mobile-Updater',
-            },
-          )
-          .timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200) return null;
 
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
-      final tagName = (data['tag_name'] ?? '').toString().trim();
-      if (tagName.isEmpty || !_isNewer(tagName, currentVersion)) return null;
+      // 1) Primary: Zero-rate-limit GitHub Releases redirect check
+      String tagName = '';
+      String apkUrl = '';
+      String notes = '';
+      int sizeBytes = 0;
 
-      final assets = (data['assets'] as List?) ?? [];
-      Map<String, dynamic>? apkAsset;
-      for (final a in assets) {
-        final m = a as Map<String, dynamic>;
-        final name = (m['name'] ?? '').toString().toLowerCase();
-        if (name.endsWith('.apk')) {
-          apkAsset = m;
-          break;
+      final client = http.Client();
+      try {
+        final req = http.Request('HEAD', Uri.parse(_releaseLatestWebUrl))
+          ..followRedirects = false
+          ..headers['User-Agent'] = 'FTPFlix-Mobile-Updater';
+        final streamed = await client.send(req).timeout(const Duration(seconds: 8));
+        final loc = streamed.headers['location'] ?? '';
+        final m = RegExp(r'/releases/tag/([^/?#]+)').firstMatch(loc);
+        if (m != null) {
+          tagName = m.group(1)!.trim();
+          apkUrl = 'https://github.com/Tasnimul-Shakil/FTPFlix/releases/download/$tagName/FTPFlix-Mobile.apk';
         }
+      } finally {
+        client.close();
       }
-      if (apkAsset == null) return null;
 
-      final url = (apkAsset['browser_download_url'] ?? '').toString();
-      if (url.isEmpty) return null;
+      // 2) Optional enrichment from GitHub API (release notes & exact asset size)
+      try {
+        final res = await http
+            .get(
+              Uri.parse(_releaseApiUrl),
+              headers: const {
+                'Accept': 'application/vnd.github+json',
+                'User-Agent': 'FTPFlix-Mobile-Updater',
+              },
+            )
+            .timeout(const Duration(seconds: 5));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final apiTag = (data['tag_name'] ?? '').toString().trim();
+          if (apiTag.isNotEmpty) tagName = apiTag;
+          notes = (data['body'] ?? '').toString().trim();
+          final assets = (data['assets'] as List?) ?? [];
+          for (final a in assets) {
+            final map = a as Map<String, dynamic>;
+            if ((map['name'] ?? '').toString().toLowerCase().endsWith('.apk')) {
+              final u = (map['browser_download_url'] ?? '').toString();
+              if (u.isNotEmpty) apkUrl = u;
+              if (map['size'] is int) sizeBytes = map['size'] as int;
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (tagName.isEmpty || apkUrl.isEmpty || !_isNewer(tagName, currentVersion)) {
+        return null;
+      }
 
       return UpdateInfo(
         latestVersion: tagName.replaceFirst(RegExp(r'^[vV]'), ''),
         currentVersion: currentVersion,
-        apkUrl: url,
-        notes: (data['body'] ?? '').toString().trim(),
-        sizeBytes: (apkAsset['size'] is int) ? apkAsset['size'] as int : 0,
+        apkUrl: apkUrl,
+        notes: notes,
+        sizeBytes: sizeBytes,
       );
     } catch (_) {
       return null;

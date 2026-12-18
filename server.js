@@ -2500,28 +2500,64 @@ function createAppServer() {
 
       if (pathname === '/api/app/check-update' && req.method === 'GET') {
         try {
-          const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 8000);
-          const r = await fetch(GITHUB_RELEASE_API, {
-            signal: ctrl.signal,
-            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'FTPFlix-Desktop-Updater' },
-          });
-          clearTimeout(t);
-          if (!r.ok) return sendJson(res, 200, { hasUpdate: false, currentVersion: APP_VERSION });
-          const rel = await r.json();
-          const tag = String(rel.tag_name || '').trim();
-          const hasUpdate = tag ? isNewerSemver(tag, APP_VERSION) : false;
-          const assets = Array.isArray(rel.assets) ? rel.assets : [];
-          const exeAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+          let tag = '';
+          let exeUrl = null;
+          let fileName = 'FTPFlix-Desktop-Portable.exe';
+          let sizeBytes = 0;
+          let notes = '';
+
+          // 1) Primary: Zero-rate-limit GitHub Releases redirect check
+          try {
+            const ctrl1 = new AbortController();
+            const t1 = setTimeout(() => ctrl1.abort(), 8000);
+            const r1 = await fetch('https://github.com/Tasnimul-Shakil/FTPFlix/releases/latest', {
+              method: 'HEAD',
+              redirect: 'manual',
+              signal: ctrl1.signal,
+              headers: { 'User-Agent': 'FTPFlix-Desktop-Updater' },
+            });
+            clearTimeout(t1);
+            const loc = r1.headers.get('location') || '';
+            const m = loc.match(/\/releases\/tag\/([^/?#]+)/);
+            if (m) {
+              tag = m[1].trim();
+              exeUrl = `https://github.com/Tasnimul-Shakil/FTPFlix/releases/download/${tag}/FTPFlix-Desktop-Portable.exe`;
+            }
+          } catch {}
+
+          // 2) Optional enrichment from GitHub API (notes & exact size)
+          try {
+            const ctrl2 = new AbortController();
+            const t2 = setTimeout(() => ctrl2.abort(), 5000);
+            const r2 = await fetch(GITHUB_RELEASE_API, {
+              signal: ctrl2.signal,
+              headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'FTPFlix-Desktop-Updater' },
+            });
+            clearTimeout(t2);
+            if (r2.ok) {
+              const rel = await r2.json();
+              if (rel.tag_name) tag = String(rel.tag_name).trim();
+              notes = String(rel.body || '').trim();
+              const assets = Array.isArray(rel.assets) ? rel.assets : [];
+              const exeAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+              if (exeAsset?.browser_download_url) {
+                exeUrl = exeAsset.browser_download_url;
+                fileName = exeAsset.name || fileName;
+                sizeBytes = Number(exeAsset.size) || 0;
+              }
+            }
+          } catch {}
+
+          const hasUpdate = Boolean(tag && exeUrl && isNewerSemver(tag, APP_VERSION));
           return sendJson(res, 200, {
-            hasUpdate: Boolean(hasUpdate && exeAsset),
+            hasUpdate,
             currentVersion: APP_VERSION,
             latestVersion: tag.replace(/^[vV]/, ''),
-            exeUrl: exeAsset?.browser_download_url || null,
-            fileName: exeAsset?.name || 'FTPFlix-Desktop-Portable.exe',
-            sizeBytes: Number(exeAsset?.size) || 0,
-            notes: String(rel.body || '').trim(),
-            releaseUrl: rel.html_url || 'https://github.com/Tasnimul-Shakil/FTPFlix/releases',
+            exeUrl,
+            fileName,
+            sizeBytes,
+            notes,
+            releaseUrl: 'https://github.com/Tasnimul-Shakil/FTPFlix/releases',
           });
         } catch {
           return sendJson(res, 200, { hasUpdate: false, currentVersion: APP_VERSION });
