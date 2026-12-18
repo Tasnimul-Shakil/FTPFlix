@@ -740,7 +740,12 @@ function runFfmpegDownloadWorker(dl) {
     } else {
       args.push('-vf', is720 ? 'scale=-2:720,format=yuv420p' : 'format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', is720 ? '23' : '19');
     }
-    args.push('-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', dl.partPath);
+    args.push(
+      '-af', 'aresample=async=1:first_pts=0',
+      '-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '192k',
+      '-avoid_negative_ts', 'make_zero',
+      '-movflags', '+faststart', '-f', 'mp4', dl.partPath
+    );
 
     const ff = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     dl.ffProc = ff;
@@ -1479,9 +1484,9 @@ async function handleMediaStream(req, res, reqUrl) {
   const args = [
     '-hide_banner',
     '-loglevel', 'error',
-    '-probesize', '1500000',
-    '-analyzeduration', '1500000',
-    '-fflags', '+genpts+discardcorrupt',
+    '-probesize', '2000000',
+    '-analyzeduration', '2000000',
+    '-fflags', '+discardcorrupt',
   ];
 
   if (!isLocal) {
@@ -1489,6 +1494,10 @@ async function handleMediaStream(req, res, reqUrl) {
   }
 
   if (start > 0) {
+    if (copyVideo) {
+      // Align both video & audio to the exact same keyframe so -c:v copy never desyncs after seeking!
+      args.push('-noaccurate_seek');
+    }
     args.push('-ss', String(start));
   }
 
@@ -1552,12 +1561,15 @@ async function handleMediaStream(req, res, reqUrl) {
   }
 
   args.push(
+    '-af', 'aresample=async=1:first_pts=0',
     '-c:a', 'aac',
     '-ac', '2',
+    '-ar', '48000',
     '-b:a', '192k',
+    '-avoid_negative_ts', 'make_zero',
     '-max_muxing_queue_size', '4096',
     '-f', 'mp4',
-    '-movflags', 'frag_keyframe+empty_moov+default_base_moof+faststart',
+    '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
     'pipe:1'
   );
 
