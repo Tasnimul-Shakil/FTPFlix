@@ -1,5 +1,5 @@
 const path = require('node:path');
-const { app, BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, Menu, shell } = require('electron');
 
 // Enable GPU hardware video decoding & smooth rendering
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -41,6 +41,13 @@ async function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
     },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
   });
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);

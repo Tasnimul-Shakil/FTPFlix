@@ -2776,5 +2776,31 @@ el('appUpdateActionBtn')?.addEventListener('click', async () => {
   pollDesktopUpdateDownload();
 });
 
+el('sidebarToggleBtn')?.addEventListener('click', () => {
+  document.querySelector('.app-shell')?.classList.toggle('sidebar-collapsed');
+});
+
+el('navBackBtn')?.addEventListener('click', () => {
+  if (state.currentView === 'browse' && state.breadcrumbs.length > 1) {
+    const parent = state.breadcrumbs[state.breadcrumbs.length - 2];
+    state.breadcrumbs = state.breadcrumbs.slice(0, -1);
+    browseFolder(parent.url, parent.name, false, false);
+  } else if (state.currentView === 'series' && state.breadcrumbs.length > 0) {
+    const parent = state.breadcrumbs[state.breadcrumbs.length - 1];
+    browseFolder(parent.url, parent.name, false, false);
+  } else if (state.currentView !== 'home') {
+    renderHomeView();
+  } else {
+    showToast('🏠 আপনি হোম পেজে আছেন', 1800);
+  }
+});
+
+el('aboutDevBtn')?.addEventListener('click', () => {
+  el('aboutDevModal').style.display = 'grid';
+});
+el('closeAboutDevModal')?.addEventListener('click', () => {
+  el('aboutDevModal').style.display = 'none';
+});
+
 init();
 setTimeout(() => checkDesktopUpdate(false), 3000);

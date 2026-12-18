@@ -840,6 +840,99 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
     );
   }
 
+  void _showAboutDeveloperDialog(BuildContext ctx, AppColors c) {
+    final isBn = _lang == 'bn';
+    showDialog(
+      context: ctx,
+      builder: (dlgCtx) => AlertDialog(
+        backgroundColor: c.elev,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: c.border),
+        ),
+        title: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(10)),
+              alignment: Alignment.center,
+              child: Icon(Icons.play_arrow, color: c.accentText, size: 24),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('M. Tasnimul Hoque', style: TextStyle(color: c.text, fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text('BanditXLive • FTPFlix v$_appVersion', style: TextStyle(color: c.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: c.card,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.border),
+                ),
+                child: Text(
+                  isBn
+                      ? 'FTPFlix তৈরি করা হয়েছে বাংলাদেশের লোকাল ISP ও BDIX সার্ভার থেকে কোনো বাফারিং ও অ্যাড ছাড়াই স্মুথলি মুভি, টিভি সিরিজ এবং অ্যানিমে দেখার জন্য।\n\nটেকনোলজি: Flutter + MediaKit (libmpv) মোবাইল অ্যাপ এবং Electron + Node.js + FFmpeg GPU ডেক্সটপ অ্যাপ।'
+                      : 'FTPFlix is built for fast, modern, ad-free local ISP & BDIX movie, TV series, and anime streaming across Android & Windows.\n\nBuilt With: Flutter + MediaKit (libmpv) for Android & Electron + Node.js + FFmpeg GPU for Windows.',
+                  style: TextStyle(color: c.muted, fontSize: 12.5, height: 1.45),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1877F2),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () => AppUpdater.openDownloadUrl('https://www.facebook.com/MTasnimulHoque/'),
+                  icon: const Icon(Icons.facebook, size: 20),
+                  label: const Text('Facebook — M. Tasnimul Hoque', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF0000),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () => AppUpdater.openDownloadUrl('https://www.youtube.com/@BanditXLive'),
+                  icon: const Icon(Icons.play_circle_fill, size: 20),
+                  label: const Text('YouTube — @BanditXLive', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dlgCtx),
+            child: Text(isBn ? 'বন্ধ করুন' : 'Close', style: TextStyle(color: c.muted)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLeftDrawer(BuildContext ctx, AppColors c) {
     final isBn = _lang == 'bn';
     final customServers = _service.customCategories;
@@ -958,6 +1051,19 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                     ),
                 ],
               ),
+            ),
+            const SizedBox(height: 14),
+            Divider(color: c.border, height: 1),
+            const SizedBox(height: 8),
+            ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              leading: Icon(Icons.info_outline_rounded, color: c.accent),
+              title: Text(isBn ? 'ডেভেলপার ও অ্যাপ তথ্য' : 'About Developer', style: TextStyle(color: c.text, fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text('M. Tasnimul Hoque • @BanditXLive', style: TextStyle(color: c.muted, fontSize: 11.5)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showAboutDeveloperDialog(ctx, c);
+              },
             ),
             if (customServers.isNotEmpty) ...[
               const SizedBox(height: 14),

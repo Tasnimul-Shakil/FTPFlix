@@ -2764,3 +2764,82 @@ body[data-theme="light"] .shelf-pill.active {
   gap: 8px;
   margin-top: 2px;
 }
+
+
+/* Collapsible Sidebar + Topbar Nav Buttons + Sidebar Controls + About Social Buttons */
+.app-shell {
+  transition: grid-template-columns 0.22s ease;
+}
+.app-shell.sidebar-collapsed {
+  grid-template-columns: 0px 1fr !important;
+}
+.app-shell.sidebar-collapsed .sidebar {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  overflow: hidden !important;
+  opacity: 0;
+  pointer-events: none;
+}
+.topbar-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.topbar-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.topbar-icon-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.sidebar-controls-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.sidebar-controls-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.sidebar-controls-row .pill-control {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+  text-align: center;
+}
+.social-btn-fb {
+  background: #1877f2;
+  color: #fff;
+  font-weight: 700;
+  border: none;
+}
+.social-btn-fb:hover {
+  background: #166fe5;
+}
+.social-btn-yt {
+  background: #ff0000;
+  color: #fff;
+  font-weight: 700;
+  border: none;
+}
+.social-btn-yt:hover {
+  background: #d90000;
+}
