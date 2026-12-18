@@ -392,6 +392,15 @@
           <input type="text" id="settingPlayerPath" class="text-input full-width" placeholder="C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe" />
         </div>
 
+        <div class="form-group">
+          <label>📁 ডাউনলোড ফোল্ডার লোকেশন (Download Folder)</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="settingDownloadDir" class="text-input" style="flex:1;" placeholder="C:\Users\...\Downloads\FTPFlix" />
+            <button type="button" id="pickDownloadDirBtn" class="btn btn-ghost btn-sm" style="white-space:nowrap;">📂 বাছুন</button>
+            <button type="button" id="openDownloadDirBtn" class="btn btn-ghost btn-sm" style="white-space:nowrap;" title="ফোল্ডার খুলুন">↗ খুলুন</button>
+          </div>
+        </div>
+
         <div class="form-group" style="flex-direction:row; align-items:center; justify-content:space-between; background:var(--bg-card); padding:10px 12px; border-radius:8px; border:1px solid var(--border);">
           <label for="settingRememberPrefs" style="margin:0; cursor:pointer;">🧠 শেষ সেটিংস (ভলিউম, কোয়ালিটি ও রিজিউম) মনে রাখুন</label>
           <input type="checkbox" id="settingRememberPrefs" checked style="width:18px; height:18px; accent-color:var(--accent); cursor:pointer;" />

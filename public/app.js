@@ -2005,6 +2005,14 @@ function openSettings() {
   el('settingPlayerMode').value = state.userData.settings.playerMode || 'inapp';
   el('settingPlayerPath').value = state.userData.settings.playerPath || '';
   el('settingRememberPrefs').checked = state.userData.settings.rememberPreferences !== false;
+  if (el('settingDownloadDir')) {
+    el('settingDownloadDir').value = state.userData.settings.downloadDir || '';
+    api('/api/downloads/list').then((d) => {
+      if (d.downloadsDir && !el('settingDownloadDir').value) {
+        el('settingDownloadDir').value = d.downloadsDir;
+      }
+    }).catch(() => {});
+  }
 
   const sel = el('detectedPlayerSelect');
   sel.innerHTML = '';
@@ -2621,13 +2629,32 @@ el('detectedPlayerSelect').addEventListener('change', (e) => {
   if (e.target.value) el('settingPlayerPath').value = e.target.value;
 });
 
+el('pickDownloadDirBtn')?.addEventListener('click', async () => {
+  try {
+    const res = await api('/api/settings/pick-download-dir', { method: 'POST', body: '{}' });
+    if (res.path) {
+      el('settingDownloadDir').value = res.path;
+      showToast(`📁 ফোল্ডার সিলেক্ট হয়েছে: ${res.path}`);
+    }
+  } catch (err) {
+    showToast(`❌ ${err.message}`);
+  }
+});
+
+el('openDownloadDirBtn')?.addEventListener('click', async () => {
+  try {
+    await api('/api/downloads/open-folder', { method: 'POST', body: '{}' });
+  } catch {}
+});
+
 el('saveSettingsBtn').addEventListener('click', async () => {
   const playerMode = el('settingPlayerMode').value;
   const playerPath = el('settingPlayerPath').value.trim();
+  const downloadDir = el('settingDownloadDir') ? el('settingDownloadDir').value.trim() : '';
   const rememberPreferences = el('settingRememberPrefs').checked;
   const res = await api('/api/settings', {
     method: 'POST',
-    body: JSON.stringify({ playerMode, playerPath, rememberPreferences }),
+    body: JSON.stringify({ playerMode, playerPath, downloadDir, rememberPreferences }),
   });
   state.userData.settings = res.settings;
   updatePlayerPill();

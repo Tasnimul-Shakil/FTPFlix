@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_updater.dart';
+import 'download_manager.dart';
 import 'ftp_service.dart';
 import 'player_screen.dart';
 import 'series_screen.dart';
@@ -51,6 +52,7 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
 
   Future<void> _boot() async {
     await _service.initStorage();
+    await DownloadManager.instance.init();
     final prefs = await SharedPreferences.getInstance();
     final savedTheme = prefs.getString('theme') ?? 'dark';
     final savedLang = prefs.getString('lang') ?? 'bn';
@@ -826,17 +828,113 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
   }
 
   Widget _buildLibrary(BuildContext ctx, AppColors c) {
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
-      children: [
-        _buildShelf(ctx, tr(_lang, 'favorites'), _service.favorites, c),
-        _buildShelf(ctx, tr(_lang, 'history'), _service.history, c),
-        if (_service.favorites.isEmpty && _service.history.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 120),
-            child: Center(child: Text(tr(_lang, 'empty'), style: TextStyle(color: c.muted))),
-          ),
-      ],
+    final isBn = _lang == 'bn';
+    return AnimatedBuilder(
+      animation: DownloadManager.instance,
+      builder: (_, __) {
+        final dls = DownloadManager.instance.allDownloads;
+        String fmtMb(int b) => '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            if (dls.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+                child: Text(
+                  isBn ? '⬇️ ডাউনলোডস (${dls.length})' : '⬇️ Downloads (${dls.length})',
+                  style: TextStyle(color: c.text, fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+              ...dls.map((dl) {
+                final isDone = dl.status == 'completed';
+                final isDl = dl.status == 'downloading';
+                return Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.card,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: isDone ? Colors.greenAccent.withOpacity(0.45) : c.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            isDone ? Icons.download_done_rounded : Icons.downloading_rounded,
+                            color: isDone ? Colors.greenAccent : c.accent,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(dl.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isDone
+                                      ? '${isBn ? 'অফলাইন রেডি' : 'Offline Ready'} • ${fmtMb(dl.totalBytes)}'
+                                      : isDl
+                                          ? '${dl.percent}% • ${fmtMb(dl.downloadedBytes)}${dl.totalBytes > 0 ? ' / ${fmtMb(dl.totalBytes)}' : ''} • ${dl.speedMBs.toStringAsFixed(1)} MB/s'
+                                          : '❌ ${dl.error ?? 'Failed'}',
+                                  style: TextStyle(color: isDone ? Colors.greenAccent : c.muted, fontSize: 11.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isDone)
+                            IconButton(
+                              icon: Icon(Icons.play_circle_fill, color: c.accent, size: 28),
+                              onPressed: () {
+                                Navigator.push(
+                                  ctx,
+                                  MaterialPageRoute(
+                                    builder: (_) => PlayerScreen(service: _service, videoUrl: dl.filePath, title: dl.title),
+                                  ),
+                                );
+                              },
+                            ),
+                          IconButton(
+                            icon: Icon(isDl ? Icons.close : Icons.delete_outline, color: Colors.redAccent, size: 21),
+                            onPressed: () {
+                              if (isDl) {
+                                DownloadManager.instance.cancelDownload(dl.id);
+                              } else {
+                                DownloadManager.instance.deleteDownload(dl.id);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                      if (isDl) ...[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: dl.totalBytes > 0 ? dl.progress : null,
+                            minHeight: 6,
+                            backgroundColor: c.elev,
+                            valueColor: AlwaysStoppedAnimation<Color>(c.accent),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }),
+            ],
+            _buildShelf(ctx, tr(_lang, 'favorites'), _service.favorites, c),
+            _buildShelf(ctx, tr(_lang, 'history'), _service.history, c),
+            if (dls.isEmpty && _service.favorites.isEmpty && _service.history.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 120),
+                child: Center(child: Text(tr(_lang, 'empty'), style: TextStyle(color: c.muted))),
+              ),
+          ],
+        );
+      },
     );
   }
 

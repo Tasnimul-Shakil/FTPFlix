@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Environment
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -21,10 +22,15 @@ class MainActivity : FlutterActivity() {
                 "getAppVersion" -> {
                     try {
                         val pInfo = packageManager.getPackageInfo(packageName, 0)
-                        result.success(pInfo.versionName ?: "1.0.8")
+                        result.success(pInfo.versionName ?: "1.0.9")
                     } catch (e: Exception) {
-                        result.success("1.0.8")
+                        result.success("1.0.9")
                     }
+                }
+                "getDownloadsDir" -> {
+                    val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+                    if (!dir.exists()) dir.mkdirs()
+                    result.success(dir.absolutePath)
                 }
                 "openUrl" -> {
                     val url = call.argument<String>("url")

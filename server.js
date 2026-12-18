@@ -46,7 +46,21 @@ function isNewerSemver(latest, current) {
 const ROOT_DIR = __dirname;
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const DATA_DIR = process.env.FTPFLIX_DATA_DIR || path.join(ROOT_DIR, 'data');
-const DOWNLOADS_DIR = process.env.FTPFLIX_DOWNLOADS_DIR || path.join(ROOT_DIR, 'downloads');
+const DEFAULT_DOWNLOADS_DIR = process.env.FTPFLIX_DOWNLOADS_DIR || path.join(ROOT_DIR, 'downloads');
+function getDownloadsDir() {
+  const custom = (typeof userData !== 'undefined' && userData?.settings?.downloadDir)
+    ? String(userData.settings.downloadDir).trim()
+    : '';
+  const dir = custom || DEFAULT_DOWNLOADS_DIR;
+  try {
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  } catch {
+    if (!fs.existsSync(DEFAULT_DOWNLOADS_DIR)) fs.mkdirSync(DEFAULT_DOWNLOADS_DIR, { recursive: true });
+    return DEFAULT_DOWNLOADS_DIR;
+  }
+}
+const DOWNLOADS_DIR = DEFAULT_DOWNLOADS_DIR;
 const INDEX_FILE = path.join(DATA_DIR, 'library-index.json');
 const USER_DATA_FILE = path.join(DATA_DIR, 'user-data.json');
 const TRENDING_CACHE_FILE = path.join(DATA_DIR, 'trending-cache.json');
@@ -292,13 +306,14 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 function isLocalDownloadPath(raw) {
   if (!raw || !raw.startsWith('local://')) return false;
   const fileName = decodeURIComponent(raw.slice('local://'.length));
-  const full = path.normalize(path.join(DOWNLOADS_DIR, fileName));
-  return full.startsWith(DOWNLOADS_DIR) && fs.existsSync(full);
+  const dir = getDownloadsDir();
+  const full = path.normalize(path.join(dir, fileName));
+  return full.startsWith(path.normalize(dir)) && fs.existsSync(full);
 }
 
 function resolveLocalDownloadPath(raw) {
   const fileName = decodeURIComponent(raw.slice('local://'.length));
-  return path.normalize(path.join(DOWNLOADS_DIR, fileName));
+  return path.normalize(path.join(getDownloadsDir(), fileName));
 }
 
 function isLocalTorrentStreamUrl(raw) {
@@ -540,7 +555,7 @@ function loadSavedDownloads() {
     if (!Array.isArray(saved)) return;
     for (const item of saved) {
       if (!item.fileName || !item.videoUrl) continue;
-      const destPath = path.join(DOWNLOADS_DIR, item.fileName);
+      const destPath = path.join(getDownloadsDir(), item.fileName);
       const partPath = `${destPath}.part`;
       if (fs.existsSync(destPath)) continue; // already finished
       if (!fs.existsSync(partPath)) continue; // partial file missing
@@ -602,12 +617,13 @@ function listAllDownloads() {
   }
 
   try {
-    const files = fs.readdirSync(DOWNLOADS_DIR);
+    const dlDir = getDownloadsDir();
+    const files = fs.readdirSync(dlDir);
     for (const f of files) {
       if (f.endsWith('.part') || activeNames.has(f)) continue;
       const ext = path.extname(f).toLowerCase();
       if (!VIDEO_EXTS.has(ext)) continue;
-      const full = path.join(DOWNLOADS_DIR, f);
+      const full = path.join(dlDir, f);
       const stat = fs.statSync(full);
       result.push({
         id: `file-${f}`,
@@ -640,7 +656,7 @@ async function startFastDownload({ url, title, quality = 'copy', autoPlay = true
   const fileName = quality === 'copy'
     ? sanitizeFileName(rawName)
     : sanitizeFileName(`${baseNoExt} [${quality}].mp4`);
-  const destPath = path.join(DOWNLOADS_DIR, fileName);
+  const destPath = path.join(getDownloadsDir(), fileName);
   const partPath = `${destPath}.part`;
 
   if (fs.existsSync(destPath) && !activeDownloads.has(fileName)) {
@@ -1129,7 +1145,7 @@ function findLocalDownloadedMatch(remoteVideoName) {
     sanitizeFileName(`${baseNoExt} [720p].mp4`),
   ];
   for (const name of candidates) {
-    const full = path.join(DOWNLOADS_DIR, name);
+    const full = path.join(getDownloadsDir(), name);
     if (fs.existsSync(full)) {
       return { localUrl: `local://${encodeURIComponent(name)}`, fileName: name };
     }
@@ -2212,7 +2228,7 @@ function createAppServer() {
       }
 
       if (pathname === '/api/downloads/list' && req.method === 'GET') {
-        return sendJson(res, 200, { downloads: listAllDownloads(), downloadsDir: DOWNLOADS_DIR });
+        return sendJson(res, 200, { downloads: listAllDownloads(), downloadsDir: getDownloadsDir() });
       }
 
       if (pathname === '/api/downloads/start' && req.method === 'POST') {
@@ -2267,8 +2283,9 @@ function createAppServer() {
 
       if (pathname === '/api/downloads/delete' && req.method === 'POST') {
         const body = await readJsonBody(req);
-        const safe = path.normalize(path.join(DOWNLOADS_DIR, path.basename(body.fileName || '')));
-        if (safe.startsWith(DOWNLOADS_DIR) && fs.existsSync(safe)) {
+        const dlDir = getDownloadsDir();
+        const safe = path.normalize(path.join(dlDir, path.basename(body.fileName || '')));
+        if (safe.startsWith(path.normalize(dlDir)) && fs.existsSync(safe)) {
           fs.unlinkSync(safe);
         }
         return sendJson(res, 200, { ok: true });
@@ -2457,6 +2474,24 @@ function createAppServer() {
           : [{ ...item, savedAt: new Date().toISOString() }, ...userData.favorites];
         saveUserData(userData);
         return sendJson(res, 200, { favorites: userData.favorites, isFavorite: !exists });
+      }
+
+      if (pathname === '/api/settings/pick-download-dir' && req.method === 'POST') {
+        if (typeof global.__pickFolder === 'function') {
+          const picked = await global.__pickFolder(getDownloadsDir());
+          return sendJson(res, 200, { path: picked || null, current: getDownloadsDir() });
+        }
+        return sendJson(res, 200, { path: null, current: getDownloadsDir() });
+      }
+
+      if (pathname === '/api/downloads/open-folder' && req.method === 'POST') {
+        const dir = getDownloadsDir();
+        if (typeof global.__openFolder === 'function') {
+          await global.__openFolder(dir);
+        } else {
+          try { spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref(); } catch {}
+        }
+        return sendJson(res, 200, { ok: true, dir });
       }
 
       if (pathname === '/api/settings' && req.method === 'POST') {

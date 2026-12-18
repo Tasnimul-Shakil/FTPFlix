@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'download_manager.dart';
 import 'ftp_service.dart';
 
 class PlayerScreen extends StatefulWidget {
@@ -110,7 +111,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _openCurrent() async {
     final savedSec = widget.service.resumeSeconds[_currentUrl] ?? 0;
-    await _player.open(Media(_currentUrl));
+    final localPath = DownloadManager.instance.findLocalFile(_currentUrl, _currentTitle);
+    await _player.open(Media(localPath ?? _currentUrl));
+    if (localPath != null) {
+      _flashHud('💾 অফলাইন প্লেব্যাক');
+    }
     if (savedSec >= 10) {
       Future.delayed(const Duration(milliseconds: 900), () {
         if (mounted) {
@@ -647,6 +652,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.white24)),
                             child: Text('🔊 $activeAudio', style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
                           ),
+                        AnimatedBuilder(
+                          animation: DownloadManager.instance,
+                          builder: (_, __) {
+                            final dlTask = DownloadManager.instance.findTask(_currentUrl, _currentTitle);
+                            final isDone = dlTask?.status == 'completed';
+                            final isDl = dlTask?.status == 'downloading';
+                            return IconButton(
+                              tooltip: isDone ? 'Downloaded' : 'Download',
+                              icon: isDl
+                                  ? SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: Stack(
+                                        alignment: Alignment.center,
+                                        children: [
+                                          CircularProgressIndicator(value: dlTask!.progress > 0 ? dlTask.progress : null, strokeWidth: 2.2, color: const Color(0xFFEA883E)),
+                                          Text('${dlTask.percent}', style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    )
+                                  : Icon(isDone ? Icons.download_done_rounded : Icons.download_rounded, color: isDone ? Colors.greenAccent : Colors.white, size: 24),
+                              onPressed: () async {
+                                if (isDone) {
+                                  _flashHud('✅ ইতিমধ্যেই ডাউনলোড করা আছে');
+                                  return;
+                                }
+                                if (isDl) {
+                                  _flashHud('⬇️ ডাউনলোড চলছে: ${dlTask!.percent}% (${dlTask.speedMBs.toStringAsFixed(1)} MB/s)');
+                                  return;
+                                }
+                                await DownloadManager.instance.startDownload(videoUrl: _currentUrl, title: _currentTitle);
+                                _flashHud('⬇️ ডাউনলোড শুরু হয়েছে!');
+                              },
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ),

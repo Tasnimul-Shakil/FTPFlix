@@ -1,5 +1,5 @@
 const path = require('node:path');
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
 
 // Enable GPU hardware video decoding & smooth rendering
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -50,6 +50,19 @@ async function createWindow() {
     }
     return { action: 'deny' };
   });
+
+  global.__pickFolder = async (defaultPath) => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'ডাউনলোড ফোল্ডার নির্বাচন করুন (Select Download Folder)',
+      defaultPath: defaultPath || app.getPath('downloads'),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  };
+  global.__openFolder = async (dirPath) => {
+    if (dirPath) await shell.openPath(dirPath);
+  };
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'download_manager.dart';
 import 'ftp_service.dart';
 import 'player_screen.dart';
 import 'theme.dart';
@@ -216,7 +217,32 @@ class _SeriesScreenState extends State<SeriesScreen> {
                         ),
                         title: Text(cleanName, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.text, fontSize: 13, fontWeight: FontWeight.w600)),
                         subtitle: ep.size.isNotEmpty ? Text(ep.size, style: TextStyle(color: c.muted, fontSize: 11.5)) : null,
-                        trailing: Icon(Icons.play_circle_fill, color: c.accent, size: 30),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedBuilder(
+                              animation: DownloadManager.instance,
+                              builder: (_, __) {
+                                final dl = DownloadManager.instance.findTask(ep.url, cleanName);
+                                final done = dl?.status == 'completed';
+                                final active = dl?.status == 'downloading';
+                                return IconButton(
+                                  icon: active
+                                      ? Text('${dl!.percent}%', style: TextStyle(color: c.accent, fontWeight: FontWeight.bold, fontSize: 11.5))
+                                      : Icon(done ? Icons.download_done_rounded : Icons.download_rounded, color: done ? Colors.greenAccent : c.muted, size: 22),
+                                  onPressed: () async {
+                                    if (done || active) return;
+                                    await DownloadManager.instance.startDownload(videoUrl: ep.url, title: cleanName);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('⬇️ ডাউনলোড শুরু হয়েছে: $cleanName'), duration: const Duration(seconds: 2)));
+                                    }
+                                  },
+                                );
+                              },
+                            ),
+                            Icon(Icons.play_circle_fill, color: c.accent, size: 30),
+                          ],
+                        ),
                         onTap: () => _playEp(i),
                       ),
                     );
