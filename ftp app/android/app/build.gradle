@@ -30,11 +30,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        release {
+            def ksFile = file("ftpflix-release.jks")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword "ftpflix2026"
+                keyAlias "ftpflix"
+                keyPassword "ftpflix2026"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            signingConfig = file("ftpflix-release.jks").exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
 }

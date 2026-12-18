@@ -261,6 +261,9 @@ class FtpService {
     } catch (_) {}
   }
 
+  List<FtpCategory> get customCategories =>
+      categories.where((c) => !defaultCategories.any((d) => d.id == c.id)).toList();
+
   Future<void> addCustomServer(String name, String rawUrl, String group) async {
     var clean = rawUrl.trim();
     if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
@@ -276,7 +279,14 @@ class FtpService {
     );
     categories.add(cat);
     final prefs = await SharedPreferences.getInstance();
-    final extras = categories.where((c) => !defaultCategories.any((d) => d.id == c.id)).map((c) => c.toJson()).toList();
+    final extras = customCategories.map((c) => c.toJson()).toList();
+    await prefs.setString('customCategories', jsonEncode(extras));
+  }
+
+  Future<void> removeCustomServer(String id) async {
+    categories.removeWhere((c) => c.id == id);
+    final prefs = await SharedPreferences.getInstance();
+    final extras = customCategories.map((c) => c.toJson()).toList();
     await prefs.setString('customCategories', jsonEncode(extras));
   }
 

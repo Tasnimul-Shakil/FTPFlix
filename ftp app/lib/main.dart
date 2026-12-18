@@ -24,6 +24,8 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
   final FtpService _service = FtpService();
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   UpdateInfo? _pendingUpdate;
+  String _appVersion = '1.0.6';
+  final Map<String, List<String>> _catCollages = {};
   AppThemeMode _themeMode = AppThemeMode.dark;
   String _lang = 'bn';
   int _tab = 0;
@@ -61,7 +63,24 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
       _lang = savedLang;
     });
     await _loadHomeShelves();
+    _loadCategoryCollages();
+    AppUpdater.getCurrentVersion().then((v) {
+      if (mounted) setState(() => _appVersion = v);
+    });
     _checkAppUpdate(manual: false);
+  }
+
+  Future<void> _loadCategoryCollages() async {
+    final cats = _service.categories;
+    for (final cat in cats) {
+      if (_catCollages.containsKey(cat.id)) continue;
+      _service.fetchLatestFromCategory(cat, limit: 4).then((items) {
+        final posters = items.where((i) => i.poster != null).take(4).map((i) => i.poster!).toList();
+        if (posters.isNotEmpty && mounted) {
+          setState(() => _catCollages[cat.id] = posters);
+        }
+      }).catchError((_) {});
+    }
   }
 
   Future<void> _checkAppUpdate({required bool manual, BuildContext? snackCtx}) async {
@@ -710,6 +729,7 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
             itemBuilder: (_, i) {
               final cat = visibleCats[i];
               final pal = _artPalettes[cat.name.hashCode.abs() % _artPalettes.length];
+              final collage = _catCollages[cat.id] ?? const [];
               return GestureDetector(
                 onTap: () => Navigator.push(
                   ctx,
@@ -721,23 +741,65 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: c.border),
                   ),
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Icon(cat.group == 'series' ? Icons.tv_rounded : Icons.movie_creation_rounded, color: Colors.white70, size: 24),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(color: Colors.black38, borderRadius: BorderRadius.circular(99)),
-                            child: Text(cat.serverName, style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.w600)),
+                      if (collage.isNotEmpty)
+                        Row(
+                          children: collage
+                              .map((p) => Expanded(
+                                    child: Image.network(
+                                      p,
+                                      height: double.infinity,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                    ),
+                                  ))
+                              .toList(),
+                        ),
+                      if (collage.isNotEmpty)
+                        Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0x88080A10), Color(0xDD080A10)],
+                            ),
                           ),
-                        ],
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Icon(cat.group == 'series' ? Icons.tv_rounded : Icons.movie_creation_rounded, color: Colors.white70, size: 22),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(99)),
+                                  child: Text(cat.serverName, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              cat.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                height: 1.2,
+                                shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      Text(cat.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14, height: 1.2)),
                     ],
                   ),
                 ),
@@ -778,6 +840,169 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
     );
   }
 
+  Widget _buildLeftDrawer(BuildContext ctx, AppColors c) {
+    final isBn = _lang == 'bn';
+    final customServers = _service.customCategories;
+    return Drawer(
+      backgroundColor: c.elev,
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(10)),
+                  alignment: Alignment.center,
+                  child: Icon(Icons.play_arrow, color: c.accentText, size: 24),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        text: 'FTP',
+                        style: TextStyle(color: c.text, fontWeight: FontWeight.w900, fontSize: 20),
+                        children: [TextSpan(text: 'Flix', style: TextStyle(color: c.isNeon ? c.secondaryGlow : c.accent))],
+                      ),
+                    ),
+                    Text('v$_appVersion', style: TextStyle(color: c.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Divider(color: c.border, height: 1),
+            const SizedBox(height: 10),
+            ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              leading: Icon(Icons.radar, color: c.accent),
+              title: Text(isBn ? 'অটো-স্ক্যান FTP সার্ভার' : 'Auto-Scan FTP Servers', style: TextStyle(color: c.text, fontWeight: FontWeight.w600, fontSize: 14)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showNetworkScannerSheet(ctx);
+              },
+            ),
+            ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              leading: Icon(Icons.add_circle_outline, color: c.accent),
+              title: Text(tr(_lang, 'addServer'), style: TextStyle(color: c.text, fontWeight: FontWeight.w600, fontSize: 14)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showAddServerDialog(ctx);
+              },
+            ),
+            ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              leading: Icon(Icons.language, color: c.accent),
+              title: Text(isBn ? 'ভাষা (বাংলা / English)' : 'Language (EN / বাংলা)', style: TextStyle(color: c.text, fontWeight: FontWeight.w600, fontSize: 14)),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(99), border: Border.all(color: c.border)),
+                child: Text(_lang == 'bn' ? 'বাংলা' : 'EN', style: TextStyle(color: c.accent, fontWeight: FontWeight.bold, fontSize: 11.5)),
+              ),
+              onTap: _toggleLang,
+            ),
+            ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              leading: Icon(Icons.system_update_outlined, color: _pendingUpdate != null ? Colors.greenAccent : c.accent),
+              title: Text(isBn ? 'আপডেট চেক করুন' : 'Check for Updates', style: TextStyle(color: c.text, fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text(
+                _pendingUpdate != null
+                    ? (isBn ? 'নতুন ভার্সন v${_pendingUpdate!.latestVersion} পাওয়া গেছে!' : 'v${_pendingUpdate!.latestVersion} available!')
+                    : 'v$_appVersion',
+                style: TextStyle(color: _pendingUpdate != null ? Colors.greenAccent : c.muted, fontSize: 11.5),
+              ),
+              trailing: _pendingUpdate != null
+                  ? Container(width: 10, height: 10, decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle))
+                  : null,
+              onTap: () {
+                Navigator.pop(ctx);
+                if (_pendingUpdate != null) {
+                  AppUpdater.showUpdateDialog(ctx, _pendingUpdate!, c, _lang);
+                } else {
+                  _checkAppUpdate(manual: true, snackCtx: ctx);
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Text(isBn ? '🎨 থিম পরিবর্তন' : '🎨 Theme', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                children: [
+                  for (final entry in const [
+                    (AppThemeMode.dark, '🌙 Dark'),
+                    (AppThemeMode.light, '☀️ Light'),
+                    (AppThemeMode.neon, '⚡ Neon'),
+                  ])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: ChoiceChip(
+                          label: Text(entry.$2, style: TextStyle(color: _themeMode == entry.$1 ? c.accentText : c.text, fontSize: 11, fontWeight: FontWeight.bold)),
+                          selected: _themeMode == entry.$1,
+                          selectedColor: c.accent,
+                          backgroundColor: c.card,
+                          side: BorderSide(color: c.border),
+                          showCheckmark: false,
+                          onSelected: (_) => _setTheme(entry.$1),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (customServers.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Divider(color: c.border, height: 1),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Text(
+                  isBn ? '🖥️ যুক্ত করা সার্ভার (${customServers.length})' : '🖥️ Custom Servers (${customServers.length})',
+                  style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+              ...customServers.map((srv) => Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.border)),
+                    child: ListTile(
+                      dense: true,
+                      title: Text(srv.serverName, style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 13)),
+                      subtitle: Text(srv.url, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 11)),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                        tooltip: isBn ? 'মুছে ফেলুন' : 'Delete Server',
+                        onPressed: () async {
+                          await _service.removeCustomServer(srv.id);
+                          if (_activeServer == srv.serverName) {
+                            _activeServer = 'all';
+                          }
+                          setState(() {});
+                          _loadHomeShelves();
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              SnackBar(content: Text(isBn ? '🗑️ ${srv.serverName} মুছে ফেলা হয়েছে' : '🗑️ Deleted ${srv.serverName}')),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  )),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(_themeMode);
@@ -785,13 +1010,51 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
       navigatorKey: _navKey,
       debugShowCheckedModeBanner: false,
       title: 'FTPFlix',
-      theme: ThemeData(scaffoldBackgroundColor: c.bg, useMaterial3: true),
+      theme: ThemeData(
+        brightness: _themeMode == AppThemeMode.light ? Brightness.light : Brightness.dark,
+        scaffoldBackgroundColor: c.bg,
+        useMaterial3: true,
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: c.elev,
+          indicatorColor: c.accent.withOpacity(0.22),
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return TextStyle(color: c.accent, fontWeight: FontWeight.w800, fontSize: 12);
+            }
+            return TextStyle(color: c.muted, fontWeight: FontWeight.w500, fontSize: 11.5);
+          }),
+        ),
+      ),
       home: Builder(
         builder: (ctx) => Scaffold(
           backgroundColor: c.bg,
+          drawer: _buildLeftDrawer(ctx, c),
           appBar: AppBar(
             backgroundColor: c.bg,
+            foregroundColor: c.text,
             elevation: 0,
+            leading: Builder(
+              builder: (bCtx) => IconButton(
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(Icons.menu_rounded, color: c.text, size: 26),
+                    if (_pendingUpdate != null)
+                      Positioned(
+                        right: -2,
+                        top: -2,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle),
+                        ),
+                      ),
+                  ],
+                ),
+                onPressed: () => Scaffold.of(bCtx).openDrawer(),
+              ),
+            ),
+            titleSpacing: 4,
             title: Row(
               children: [
                 Container(
@@ -814,53 +1077,6 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                 ),
               ],
             ),
-            actions: [
-              IconButton(
-                icon: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(Icons.system_update_outlined, color: _pendingUpdate != null ? Colors.greenAccent : c.muted),
-                    if (_pendingUpdate != null)
-                      Positioned(
-                        right: -2,
-                        top: -2,
-                        child: Container(
-                          width: 9,
-                          height: 9,
-                          decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle),
-                        ),
-                      ),
-                  ],
-                ),
-                tooltip: _lang == 'bn' ? 'আপডেট চেক করুন' : 'Check for Updates',
-                onPressed: () {
-                  if (_pendingUpdate != null) {
-                    AppUpdater.showUpdateDialog(ctx, _pendingUpdate!, c, _lang);
-                  } else {
-                    _checkAppUpdate(manual: true, snackCtx: ctx);
-                  }
-                },
-              ),
-              IconButton(
-                icon: Icon(Icons.radar, color: c.accent),
-                tooltip: 'Auto-Scan FTP Servers',
-                onPressed: () => _showNetworkScannerSheet(ctx),
-              ),
-              TextButton(
-                onPressed: _toggleLang,
-                child: Text(_lang == 'bn' ? 'বাংলা/EN' : 'EN/বাংলা', style: TextStyle(color: c.text, fontSize: 12, fontWeight: FontWeight.bold)),
-              ),
-              PopupMenuButton<AppThemeMode>(
-                icon: Icon(Icons.palette_outlined, color: c.accent),
-                color: c.elev,
-                onSelected: _setTheme,
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: AppThemeMode.dark, child: Text('🌙 Dark', style: TextStyle(color: c.text))),
-                  PopupMenuItem(value: AppThemeMode.light, child: Text('☀️ Light', style: TextStyle(color: c.text))),
-                  PopupMenuItem(value: AppThemeMode.neon, child: Text('⚡ Neon', style: TextStyle(color: c.text))),
-                ],
-              ),
-            ],
           ),
           body: IndexedStack(
             index: _tab,
@@ -916,6 +1132,7 @@ class FolderBrowserScreen extends StatefulWidget {
 class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
   bool _loading = true;
   bool _isGrid = true;
+  bool _sortAsc = true;
   List<MediaItem> _entries = [];
   final Map<String, List<String>> _collages = {};
   String? _err;
@@ -926,10 +1143,20 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
     _load();
   }
 
+  void _applySort(List<MediaItem> list) {
+    list.sort((a, b) {
+      final cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return _sortAsc ? cmp : -cmp;
+    });
+  }
+
   Future<void> _load() async {
     try {
       final list = await widget.service.fetchDirectory(widget.url, group: widget.group, categoryName: widget.title);
-      list.sort((a, b) => b.name.compareTo(a.name));
+      final yearCount = list.where((e) => FtpService.isGroupingFolder(e.name)).length;
+      // Year lists (2026, 2025...) default to newest first (Z-A); movie lists default to A-Z!
+      _sortAsc = !(list.isNotEmpty && yearCount >= (list.length * 0.5));
+      _applySort(list);
       if (mounted) {
         setState(() {
           _entries = list;
@@ -1050,6 +1277,19 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
         foregroundColor: c.text,
         title: Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         actions: [
+          TextButton.icon(
+            onPressed: () {
+              setState(() {
+                _sortAsc = !_sortAsc;
+                _applySort(_entries);
+              });
+            },
+            icon: Icon(Icons.sort_by_alpha_rounded, color: c.accent, size: 19),
+            label: Text(
+              _sortAsc ? 'A-Z' : 'Z-A',
+              style: TextStyle(color: c.accent, fontWeight: FontWeight.w800, fontSize: 12),
+            ),
+          ),
           IconButton(
             icon: Icon(_isGrid ? Icons.view_list_rounded : Icons.grid_view_rounded, color: c.accent),
             tooltip: _isGrid ? 'List View' : 'Grid View',

@@ -25,6 +25,8 @@ ftp app/.idea/
 ftp app/*.iml
 ftp app/android/.gradle/
 ftp app/android/local.properties
+ftp app/android/key.properties
+ftp app/android/app/*.jks
 ftp app/android/app/debug/
 ftp app/android/app/profile/
 ftp app/android/app/release/
