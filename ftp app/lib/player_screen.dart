@@ -44,6 +44,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _hudText;
   Timer? _hideTimer;
   Timer? _hudTimer;
+  Timer? _gestureHudTimer;
+
+  static const MethodChannel _nativeChannel = MethodChannel('com.ftpflix.updater');
+  double _volumeLevel = 0.5;
+  double _brightnessLevel = 0.5;
+  bool _showVolumeBar = false;
+  bool _showBrightnessBar = false;
 
   final List<StreamSubscription> _subs = [];
   DateTime _lastSave = DateTime.now();
@@ -73,6 +80,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     _player = Player();
     _controller = VideoController(_player);
+    _initNativeLevels();
 
     _subs.add(_player.stream.playing.listen((v) {
       if (mounted) setState(() => _isPlaying = v);
@@ -192,10 +200,140 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return _formatTrackName(a.language, a.title, '');
   }
 
+  Future<void> _initNativeLevels() async {
+    try {
+      final v = await _nativeChannel.invokeMethod<double>('getVolume');
+      final b = await _nativeChannel.invokeMethod<double>('getBrightness');
+      if (mounted) {
+        setState(() {
+          if (v != null) _volumeLevel = v.clamp(0.0, 1.0);
+          if (b != null) _brightnessLevel = b.clamp(0.01, 1.0);
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _scheduleGestureHudHide() {
+    _gestureHudTimer?.cancel();
+    _gestureHudTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) {
+        setState(() {
+          _showVolumeBar = false;
+          _showBrightnessBar = false;
+        });
+      }
+    });
+  }
+
+  Future<void> _onRightVerticalDragStart(DragStartDetails details) async {
+    try {
+      final v = await _nativeChannel.invokeMethod<double>('getVolume');
+      if (v != null) _volumeLevel = v.clamp(0.0, 1.0);
+    } catch (_) {}
+    _gestureHudTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _showVolumeBar = true;
+        _showBrightnessBar = false;
+      });
+    }
+  }
+
+  void _onRightVerticalDragUpdate(DragUpdateDetails details, double screenH) {
+    final delta = -(details.delta.dy / (screenH * 0.65));
+    final next = (_volumeLevel + delta).clamp(0.0, 1.0);
+    setState(() {
+      _volumeLevel = next;
+      _showVolumeBar = true;
+      _showBrightnessBar = false;
+    });
+    _nativeChannel.invokeMethod('setVolume', {'value': next}).catchError((_) {});
+  }
+
+  Future<void> _onLeftVerticalDragStart(DragStartDetails details) async {
+    try {
+      final b = await _nativeChannel.invokeMethod<double>('getBrightness');
+      if (b != null) _brightnessLevel = b.clamp(0.01, 1.0);
+    } catch (_) {}
+    _gestureHudTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _showBrightnessBar = true;
+        _showVolumeBar = false;
+      });
+    }
+  }
+
+  void _onLeftVerticalDragUpdate(DragUpdateDetails details, double screenH) {
+    final delta = -(details.delta.dy / (screenH * 0.65));
+    final next = (_brightnessLevel + delta).clamp(0.01, 1.0);
+    setState(() {
+      _brightnessLevel = next;
+      _showBrightnessBar = true;
+      _showVolumeBar = false;
+    });
+    _nativeChannel.invokeMethod('setBrightness', {'value': next}).catchError((_) {});
+  }
+
+  Widget _buildVerticalMeter({
+    required IconData icon,
+    required double value,
+    required Color accent,
+  }) {
+    final pct = (value * 100).round().clamp(0, 100);
+    return Container(
+      width: 44,
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xC8101218),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white24),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 12)],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: accent, size: 20),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 120,
+            width: 7,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: Stack(
+                alignment: Alignment.bottomCenter,
+                children: [
+                  Container(color: Colors.white24),
+                  FractionallySizedBox(
+                    heightFactor: value.clamp(0.0, 1.0),
+                    widthFactor: 1.0,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '$pct%',
+            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _hideTimer?.cancel();
     _hudTimer?.cancel();
+    _gestureHudTimer?.cancel();
+    _nativeChannel.invokeMethod('resetBrightness').catchError((_) {});
     for (final s in _subs) {
       s.cancel();
     }
@@ -377,31 +515,86 @@ class _PlayerScreenState extends State<PlayerScreen> {
             fit: _fillScreen ? BoxFit.cover : BoxFit.contain,
           ),
 
-          // 2. Tap & Double-Tap Gesture Layer
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: _toggleControls,
-                  onDoubleTap: () => _seekBy(-10),
-                ),
-              ),
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: _toggleControls,
-                ),
-              ),
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: _toggleControls,
-                  onDoubleTap: () => _seekBy(10),
-                ),
-              ),
-            ],
+          // 2. Tap, Double-Tap & Vertical Swipe (Left=Brightness, Right=Volume) Gesture Layer
+          LayoutBuilder(
+            builder: (_, constraints) {
+              final h = constraints.maxHeight > 100 ? constraints.maxHeight : 400.0;
+              return Row(
+                children: [
+                  // Left side: Double-tap -10s + Vertical swipe -> Brightness (bar on RIGHT)
+                  Expanded(
+                    flex: 4,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _toggleControls,
+                      onDoubleTap: () => _seekBy(-10),
+                      onVerticalDragStart: _onLeftVerticalDragStart,
+                      onVerticalDragUpdate: (d) => _onLeftVerticalDragUpdate(d, h),
+                      onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                    ),
+                  ),
+                  // Center strip: Tap to toggle controls
+                  Expanded(
+                    flex: 2,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _toggleControls,
+                    ),
+                  ),
+                  // Right side: Double-tap +10s + Vertical swipe -> Volume (bar on LEFT)
+                  Expanded(
+                    flex: 4,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _toggleControls,
+                      onDoubleTap: () => _seekBy(10),
+                      onVerticalDragStart: _onRightVerticalDragStart,
+                      onVerticalDragUpdate: (d) => _onRightVerticalDragUpdate(d, h),
+                      onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
+
+          // 2b. Vertical Volume Bar (shown on LEFT when swiping RIGHT side)
+          if (_showVolumeBar)
+            Positioned(
+              left: 28,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: _buildVerticalMeter(
+                  icon: _volumeLevel <= 0.01
+                      ? Icons.volume_off_rounded
+                      : _volumeLevel < 0.5
+                          ? Icons.volume_down_rounded
+                          : Icons.volume_up_rounded,
+                  value: _volumeLevel,
+                  accent: const Color(0xFFEA883E),
+                ),
+              ),
+            ),
+
+          // 2c. Vertical Brightness Bar (shown on RIGHT when swiping LEFT side)
+          if (_showBrightnessBar)
+            Positioned(
+              right: 28,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: _buildVerticalMeter(
+                  icon: _brightnessLevel < 0.35
+                      ? Icons.brightness_low_rounded
+                      : _brightnessLevel < 0.7
+                          ? Icons.brightness_medium_rounded
+                          : Icons.brightness_high_rounded,
+                  value: _brightnessLevel,
+                  accent: const Color(0xFFF5C451),
+                ),
+              ),
+            ),
 
           // 3. Buffering Spinner
           if (_isBuffering)
