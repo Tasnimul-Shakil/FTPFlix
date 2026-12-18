@@ -884,6 +884,12 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                               ],
                             ),
                           ),
+                          if (dl.status == 'error')
+                            IconButton(
+                              icon: Icon(Icons.refresh_rounded, color: c.accent, size: 24),
+                              tooltip: 'Resume / Retry',
+                              onPressed: () => DownloadManager.instance.retryDownload(dl.id),
+                            ),
                           if (isDone)
                             IconButton(
                               icon: Icon(Icons.play_circle_fill, color: c.accent, size: 28),

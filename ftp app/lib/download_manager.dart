@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 
 class DownloadTask {
   final String id;
@@ -15,7 +14,7 @@ class DownloadTask {
   int totalBytes;
   double speedMBs;
   String? error;
-  http.Client? _client;
+  HttpClient? _client;
 
   DownloadTask({
     required this.id,
@@ -156,6 +155,7 @@ class DownloadManager extends ChangeNotifier {
       return done;
     }
 
+    final existingBytes = File(partPath).existsSync() ? File(partPath).lengthSync() : 0;
     final task = DownloadTask(
       id: fileName,
       title: title.isNotEmpty ? title : fileName,
@@ -163,74 +163,159 @@ class DownloadManager extends ChangeNotifier {
       fileName: fileName,
       filePath: destPath,
       status: 'downloading',
+      downloadedBytes: existingBytes,
     );
     _tasks[fileName] = task;
     notifyListeners();
 
-    unawaited(_runDownload(task, partPath));
+    unawaited(_runResumableDownload(task, partPath));
     return task;
   }
 
-  Future<void> _runDownload(DownloadTask task, String partPath) async {
-    final client = http.Client();
-    task._client = client;
-    IOSink? sink;
-    try {
-      final req = http.Request('GET', Uri.parse(task.videoUrl));
-      req.headers['User-Agent'] = 'FTPFlixMobile/1.0';
-      final resp = await client.send(req);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        throw Exception('HTTP ${resp.statusCode}');
-      }
-      task.totalBytes = resp.contentLength ?? 0;
-      final partFile = File(partPath);
-      if (partFile.existsSync()) partFile.deleteSync();
-      sink = partFile.openWrite();
+  void retryDownload(String id) {
+    final task = _tasks[id];
+    if (task == null || task.status == 'downloading' || task.status == 'completed') return;
+    task.status = 'downloading';
+    task.error = null;
+    notifyListeners();
+    unawaited(_runResumableDownload(task, '${task.filePath}.part'));
+  }
 
-      int lastTickMs = DateTime.now().millisecondsSinceEpoch;
-      int bytesSinceTick = 0;
+  Future<void> _runResumableDownload(DownloadTask task, String partPath) async {
+    const int maxRetries = 25;
+    int attempt = 0;
 
-      await for (final chunk in resp.stream) {
-        if (task.status == 'cancelled') break;
-        sink.add(chunk);
-        task.downloadedBytes += chunk.length;
-        bytesSinceTick += chunk.length;
+    while (attempt <= maxRetries && task.status != 'cancelled') {
+      final client = HttpClient()
+        ..autoUncompress = false
+        ..connectionTimeout = const Duration(seconds: 20)
+        ..idleTimeout = const Duration(seconds: 30);
+      task._client = client;
+      IOSink? sink;
 
-        final now = DateTime.now().millisecondsSinceEpoch;
-        if (now - lastTickMs >= 350) {
-          final dt = (now - lastTickMs) / 1000.0;
-          task.speedMBs = dt > 0 ? (bytesSinceTick / (1024 * 1024)) / dt : 0;
-          lastTickMs = now;
-          bytesSinceTick = 0;
-          notifyListeners();
+      try {
+        final partFile = File(partPath);
+        int offset = partFile.existsSync() ? partFile.lengthSync() : 0;
+        task.downloadedBytes = offset;
+
+        final req = await client.getUrl(Uri.parse(task.videoUrl));
+        req.headers.set(HttpHeaders.userAgentHeader, 'FTPFlixMobile/1.0');
+        req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+        if (offset > 0) {
+          req.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
         }
-      }
 
-      await sink.flush();
-      await sink.close();
-      sink = null;
+        final resp = await req.close().timeout(const Duration(seconds: 25));
 
-      if (task.status == 'cancelled') {
-        if (partFile.existsSync()) partFile.deleteSync();
-        _tasks.remove(task.id);
-      } else {
-        partFile.renameSync(task.filePath);
-        task.status = 'completed';
-        task.speedMBs = 0;
-        if (task.totalBytes == 0) task.totalBytes = task.downloadedBytes;
+        if (resp.statusCode == 416 && task.totalBytes > 0 && offset >= task.totalBytes) {
+          // Already fully downloaded
+          partFile.renameSync(task.filePath);
+          task.status = 'completed';
+          task.speedMBs = 0;
+          notifyListeners();
+          return;
+        }
+
+        if (resp.statusCode != 200 && resp.statusCode != 206) {
+          throw Exception('HTTP ${resp.statusCode}');
+        }
+
+        // If server ignored Range and returned 200, restart from byte 0
+        if (resp.statusCode == 200 && offset > 0) {
+          offset = 0;
+          task.downloadedBytes = 0;
+          if (partFile.existsSync()) partFile.deleteSync();
+        }
+
+        if (resp.statusCode == 206) {
+          final cr = resp.headers.value(HttpHeaders.contentRangeHeader) ?? '';
+          final m = RegExp(r'/(\d+)$').firstMatch(cr);
+          if (m != null) {
+            task.totalBytes = int.tryParse(m.group(1)!) ?? task.totalBytes;
+          } else if (resp.contentLength > 0 && task.totalBytes == 0) {
+            task.totalBytes = offset + resp.contentLength;
+          }
+        } else if (resp.contentLength > 0) {
+          task.totalBytes = resp.contentLength;
+        }
+
+        sink = partFile.openWrite(mode: offset > 0 ? FileMode.append : FileMode.write);
+
+        int lastTickMs = DateTime.now().millisecondsSinceEpoch;
+        int bytesSinceTick = 0;
+        int bytesThisAttempt = 0;
+
+        await for (final chunk in resp) {
+          if (task.status == 'cancelled') break;
+          sink.add(chunk);
+          task.downloadedBytes += chunk.length;
+          bytesSinceTick += chunk.length;
+          bytesThisAttempt += chunk.length;
+
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (now - lastTickMs >= 350) {
+            final dt = (now - lastTickMs) / 1000.0;
+            task.speedMBs = dt > 0 ? (bytesSinceTick / (1024 * 1024)) / dt : 0;
+            lastTickMs = now;
+            bytesSinceTick = 0;
+            notifyListeners();
+          }
+        }
+
+        await sink.flush();
+        await sink.close();
+        sink = null;
+        client.close(force: true);
+        task._client = null;
+
+        if (task.status == 'cancelled') {
+          if (partFile.existsSync()) partFile.deleteSync();
+          _tasks.remove(task.id);
+          notifyListeners();
+          return;
+        }
+
+        // Check if complete
+        if (task.totalBytes == 0 || task.downloadedBytes >= task.totalBytes) {
+          partFile.renameSync(task.filePath);
+          task.status = 'completed';
+          task.speedMBs = 0;
+          if (task.totalBytes == 0) task.totalBytes = task.downloadedBytes;
+          notifyListeners();
+          return;
+        }
+
+        // Connection closed early by server — reset retry budget if we made progress!
+        if (bytesThisAttempt > 0) {
+          attempt = 0;
+        } else {
+          attempt++;
+        }
+        await Future.delayed(const Duration(milliseconds: 900));
+      } catch (e) {
+        try { await sink?.flush(); } catch (_) {}
+        try { await sink?.close(); } catch (_) {}
+        try { client.close(force: true); } catch (_) {}
+        task._client = null;
+
+        if (task.status == 'cancelled') {
+          final pf = File(partPath);
+          if (pf.existsSync()) pf.deleteSync();
+          _tasks.remove(task.id);
+          notifyListeners();
+          return;
+        }
+
+        attempt++;
+        if (attempt > maxRetries) {
+          task.status = 'error';
+          task.error = 'কানেকশন বিচ্ছিন্ন হয়েছে (${task.percent}% সেভ আছে — ↻ ট্যাপ করে রিজিউম করুন)';
+          task.speedMBs = 0;
+          notifyListeners();
+          return;
+        }
+        await Future.delayed(const Duration(milliseconds: 1200));
       }
-      notifyListeners();
-    } catch (e) {
-      try { await sink?.close(); } catch (_) {}
-      if (task.status != 'cancelled') {
-        task.status = 'error';
-        task.error = e.toString();
-        task.speedMBs = 0;
-        notifyListeners();
-      }
-    } finally {
-      client.close();
-      task._client = null;
     }
   }
 
@@ -238,7 +323,7 @@ class DownloadManager extends ChangeNotifier {
     final t = _tasks[id];
     if (t == null) return;
     t.status = 'cancelled';
-    try { t._client?.close(); } catch (_) {}
+    try { t._client?.close(force: true); } catch (_) {}
     _tasks.remove(id);
     notifyListeners();
   }
