@@ -8,9 +8,14 @@ npm-debug.log*
 data/
 downloads/
 
-# Agent / editor metadata
+# Agent / editor metadata & promo video workspace
 .agents/
 skills-lock.json
+voicestudio/
+FINAL_OUTPUT/
+assets/
+*.mp4
+*.mp3
 .vscode/
 .idea/
 .DS_Store
