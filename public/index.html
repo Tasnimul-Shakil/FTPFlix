@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DhakaFlix Desktop</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo">▶</div>
+        <div>
+          <div class="brand-title">FTP<span>Flix</span></div>
+          <div class="brand-sub" data-i18n="brandSub">মাল্টি-সার্ভার ডেস্কটপ অ্যাপ</div>
+        </div>
+      </div>
+
+      <!-- Server Switcher -->
+      <div class="server-switcher-box">
+        <select id="serverFilter" class="select-input full-width" title="সার্ভার বেছে নিন">
+          <option value="all">🌐 সব সার্ভার</option>
+        </select>
+        <button id="manageServersBtn" class="btn btn-ghost btn-sm full-width" data-i18n="manageServers">➕ সার্ভার যুক্ত / ম্যানেজ করুন</button>
+      </div>
+
+      <nav class="nav-section">
+        <div class="nav-label" data-i18n="myLibrary">আমার লাইব্রেরি</div>
+        <button class="nav-item active" data-view="home"><span data-i18n="navHome">🏠 হোম ও নতুন মুভি</span></button>
+        <button class="nav-item" data-view="torrent"><span data-i18n="navTorrent">🧲 Magnet / Torrent</span></button>
+        <button class="nav-item" data-view="downloads"><span data-i18n="navDownloads">⬇️ ডাউনলোডস</span> <span class="badge" id="dlCount">0</span></button>
+        <button class="nav-item" data-view="favorites"><span data-i18n="navFavorites">❤️ পছন্দের তালিকা</span> <span class="badge" id="favCount">0</span></button>
+        <button class="nav-item" data-view="history"><span data-i18n="navHistory">🕒 সম্প্রতি দেখা</span> <span class="badge" id="histCount">0</span></button>
+      </nav>
+
+      <nav class="nav-section">
+        <div class="nav-label" data-i18n="movieCatsLabel">🎬 মুভি ক্যাটাগরি</div>
+        <div id="movieCats"></div>
+      </nav>
+
+      <nav class="nav-section">
+        <div class="nav-label" data-i18n="seriesCatsLabel">📺 টিভি সিরিজ ও শো</div>
+        <div id="seriesCats"></div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="index-box">
+          <div class="index-header">
+            <span data-i18n="localIndex">🔍 লোকাল ইনডেক্স</span>
+            <span id="indexCount" class="index-count">0 টি</span>
+          </div>
+          <div id="indexProgressText" class="index-sub" data-i18n="syncHint">সব মুভি সার্চ করতে সিঙ্ক করুন</div>
+          <div class="progress-bar" id="progressBarWrap" style="display:none;">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <button id="syncBtn" class="btn btn-primary btn-sm full-width" data-i18n="syncBtn">🔄 লাইব্রেরি সিঙ্ক করুন</button>
+        </div>
+        <button id="settingsBtn" class="btn btn-ghost btn-sm full-width" data-i18n="settingsBtn">⚙️ প্লেয়ার সেটিংস</button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main">
+      <header class="topbar">
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search movies or series (Ctrl+K)"
+            autocomplete="off"
+          />
+          <button id="clearSearchBtn" class="clear-btn" style="display:none;">✕</button>
+        </div>
+
+        <div class="topbar-actions">
+          <select id="groupFilter" class="select-input" style="display:none;" title="ধরন">
+            <option value="all" data-i18n="filterAll">সব ক্যাটাগরি</option>
+            <option value="movies" data-i18n="filterMovies">শুধু মুভি</option>
+            <option value="series" data-i18n="filterSeries">শুধু টিভি সিরিজ</option>
+          </select>
+
+          <select id="sortSelect" class="pill-control" title="সাজানো">
+            <option value="recent" data-i18n="sortRecent">নতুন আগে</option>
+            <option value="name" data-i18n="sortName">নাম অনুযায়ী (A-Z)</option>
+          </select>
+
+          <button id="langTogglePill" class="pill-control" title="ভাষা পরিবর্তন / Switch Language">বাংলা / EN</button>
+
+          <select id="themeSelectPill" class="pill-control" title="থিম পরিবর্তন / Theme">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="neon">Neon</option>
+          </select>
+
+          <span id="playerStatus" style="display:none;"><span id="playerStatusText"></span></span>
+        </div>
+      </header>
+
+      <!-- Breadcrumb / Header -->
+      <div class="view-header">
+        <div>
+          <h1 id="viewTitle">হোম</h1>
+          <div id="breadcrumbs" class="breadcrumbs"></div>
+        </div>
+        <div class="view-controls">
+          <span id="resultStats" class="muted"></span>
+          <div class="view-mode-toggle" id="viewModeToggle" title="Grid / List View">
+            <button class="vm-btn active" data-vm="grid" title="Grid View">⊞</button>
+            <button class="vm-btn" data-vm="list" title="List View">☰</button>
+          </div>
+          <button id="refreshBtn" class="btn btn-ghost btn-sm" style="display:none;">↻ রিফ্রেশ</button>
+        </div>
+      </div>
+
+      <!-- Content Grid / List -->
+      <section id="contentArea" class="content-area"></section>
+    </main>
+  </div>
+
+  <!-- Full-Window Netflix-Style Built-in Cinema Player -->
+  <div class="cinema-overlay" id="cinemaOverlay" style="display:none;">
+    <video id="cinemaVideo" autoplay playsinline></video>
+
+    <!-- Loading Spinner -->
+    <div class="cinema-loader" id="cinemaLoader" style="display:none;">
+      <div class="spinner"></div>
+      <div id="cinemaLoaderText">লোড হচ্ছে...</div>
+      <div id="cinemaTorrentStats" class="cinema-tor-stats" style="display:none;"></div>
+    </div>
+
+    <!-- Center Play Icon when paused -->
+    <div class="cinema-center-play" id="cinemaCenterPlay" style="display:none;">
+      <svg viewBox="0 0 24 24" width="68" height="68" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+    </div>
+
+    <!-- On-Screen HUD Indicator (Volume / Skip ±10s) -->
+    <div class="cinema-hud" id="cinemaHud"></div>
+
+    <!-- Netflix-Style Auto-Next Episode Countdown Card -->
+    <div class="nf-next-toast" id="nfNextToast" style="display:none;">
+      <div class="nf-next-label" id="nfNextLabel">পরবর্তী এপিসোড ৫ সেকেন্ডে...</div>
+      <div class="nf-next-title" id="nfNextTitle"></div>
+      <div class="nf-next-actions">
+        <button class="btn btn-primary btn-sm" id="nfNextPlayNowBtn">▶ এখনই চালান</button>
+        <button class="btn btn-ghost btn-sm" id="nfNextCancelBtn">✕ বাতিল</button>
+      </div>
+    </div>
+
+    <!-- Minimal Floating Top Bar (Only Back Arrow like Netflix) -->
+    <div class="nf-topbar" id="nfTopbar">
+      <button class="nf-icon-btn" id="cinemaBackBtn" title="ফিরে যান (Esc)">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      </button>
+      <div class="nf-top-meta" id="streamMeta"></div>
+    </div>
+
+    <!-- Full-Height Right-Side Episodes Slide-In Drawer (Netflix Style) -->
+    <aside class="nf-ep-drawer" id="episodesDrawer">
+      <div class="nf-ep-drawer-head">
+        <span class="nf-ep-drawer-title">Episodes</span>
+        <button class="nf-icon-btn" id="closeEpDrawerBtn" title="বন্ধ করুন">✕</button>
+      </div>
+      <div class="nf-ep-drawer-sub">
+        <span id="epSeasonLabel" class="nf-ep-season">Season 1</span>
+        <label class="nf-autoplay-wrap">
+          <span>Autoplay next</span>
+          <input type="checkbox" id="autoplayNextToggle" checked />
+          <span class="nf-toggle-slider"></span>
+        </label>
+      </div>
+      <div class="nf-ep-drawer-list" id="episodesMenuList"></div>
+    </aside>
+
+    <!-- Floating Bottom Controls (Netflix Layout) -->
+    <div class="nf-bottom" id="nfBottom">
+      <!-- Red Seek Bar Row -->
+      <div class="nf-seek-row">
+        <div class="nf-seek-wrap">
+          <div class="nf-seek-fill" id="nfSeekFill"></div>
+          <input type="range" id="seekBar" class="nf-seek-input" min="0" max="100" value="0" step="1" />
+        </div>
+        <span id="timeRemaining" class="nf-time">00:00</span>
+      </div>
+
+      <!-- Bottom Control Icons Row -->
+      <div class="nf-ctrl-row">
+        <div class="nf-ctrl-left">
+          <button class="nf-icon-btn" id="playPauseBtn" title="প্লে/পজ (Space)"></button>
+          <button class="nf-icon-btn" id="skipBackBtn" title="১০ সেকেন্ড পেছনে (←)">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+              <text x="12" y="15" text-anchor="middle" font-size="7.5" fill="currentColor" stroke="none" font-weight="700">10</text>
+            </svg>
+          </button>
+          <button class="nf-icon-btn" id="skipFwdBtn" title="১০ সেকেন্ড সামনে (→)">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>
+              <text x="12" y="15" text-anchor="middle" font-size="7.5" fill="currentColor" stroke="none" font-weight="700">10</text>
+            </svg>
+          </button>
+          <div class="nf-vol-group" id="nfVolGroup">
+            <button class="nf-icon-btn" id="muteBtn" title="মিউট (M)"></button>
+            <div class="nf-vol-track-wrap">
+              <div class="nf-vol-fill" id="nfVolFill"></div>
+              <input type="range" id="volumeBar" class="nf-vol-slider" min="0" max="1" step="0.05" value="1" />
+            </div>
+          </div>
+        </div>
+
+        <div class="nf-ctrl-center">
+          <span id="cinemaTitle" class="nf-title">মুভি</span>
+        </div>
+
+        <div class="nf-ctrl-right">
+          <!-- Stremio-Style Torrent Statistics Globe Button & Popover -->
+          <div class="nf-menu-anchor" id="torStatsAnchor" style="display:none;">
+            <button class="nf-icon-btn" id="torStatsBtn" title="Torrent Statistics (Seeders & Speed)">
+              <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+              </svg>
+            </button>
+            <div class="nf-popover nf-stats-popover" id="torStatsPopover" style="display:none;">
+              <div class="nf-stats-head">Statistics</div>
+              <div class="nf-stats-grid" id="torStatsGrid"></div>
+              <div class="progress-bar" style="margin:6px 0;"><div class="progress-fill" id="torStatsBar"></div></div>
+              <div class="nf-stats-hash-label">Info hash</div>
+              <div class="nf-stats-hash" id="torStatsHash">—</div>
+            </div>
+          </div>
+
+          <!-- Next Episode Button (Netflix style, shown only when series has next episode) -->
+          <button class="nf-icon-btn" id="nextEpisodeBtn" style="display:none;" title="পরবর্তী এপিসোড (Next Episode)">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+
+          <!-- Episodes List Drawer Trigger (Exact Playlist-Play Icon) -->
+          <button class="nf-icon-btn" id="episodesBtn" style="display:none;" title="সব এপিসোড (Episodes)">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+              <path d="M3 6h14v2H3V6zm0 5h14v2H3v-2zm0 5h9v2H3v-2zm13-1v7l6-3.5-6-3.5z"/>
+            </svg>
+          </button>
+
+          <!-- Audio & Subtitles Popover Trigger -->
+          <div class="nf-menu-anchor">
+            <button class="nf-icon-btn" id="audioSubBtn" title="অডিও ও সাবটাইটেল">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21l4-3h8"/><line x1="6" y1="9" x2="14" y2="9"/><line x1="6" y1="13" x2="18" y2="13"/>
+              </svg>
+            </button>
+            <div class="nf-popover" id="audioSubPopover" style="display:none;">
+              <div class="nf-pop-col">
+                <div class="nf-pop-head">Audio</div>
+                <div class="nf-pop-list" id="audioTrackList"></div>
+              </div>
+              <div class="nf-pop-divider"></div>
+              <div class="nf-pop-col">
+                <div class="nf-pop-head">Subtitles</div>
+                <div class="nf-pop-list" id="subtitleTrackList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Speed & Quality Popover Trigger (Netflix 2-column menu!) -->
+          <div class="nf-menu-anchor">
+            <button class="nf-icon-btn" id="speedQualityBtn" title="স্পিড ও কোয়ালিটি">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
+                <path d="M12 12l4-3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+              </svg>
+            </button>
+            <div class="nf-popover" id="speedQualityPopover" style="display:none;">
+              <div class="nf-pop-col">
+                <div class="nf-pop-head">Speed</div>
+                <div class="nf-pop-list" id="speedMenuList"></div>
+              </div>
+              <div class="nf-pop-divider"></div>
+              <div class="nf-pop-col">
+                <div class="nf-pop-head">Quality</div>
+                <div class="nf-pop-list" id="qualityMenuList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Fast Download & Play (Zero Buffering) -->
+          <button class="nf-icon-btn" id="cinemaFastDlBtn" title="⚡ ফাস্ট ডাউনলোড ও প্লে (বাফারিং হলে ডাউনলোড করে দেখুন)">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </button>
+
+          <!-- External PotPlayer Quick Launch -->
+          <button class="nf-icon-btn" id="openExternalBtn" title="PotPlayer-এ খুলুন">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </button>
+
+          <!-- Fullscreen -->
+          <button class="nf-icon-btn" id="fullscreenBtn" title="ফুলস্ক্রিন (F)">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><polyline points="21 15 21 21 15 21"/><polyline points="3 9 3 3 9 3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Servers Modal -->
+  <div class="modal-backdrop" id="serversModal" style="display:none;">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h3>🌐 FTP সার্ভার ম্যানেজার</h3>
+        <button class="icon-btn" id="closeServersModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Auto-Scan Network FTP Servers -->
+        <div class="add-server-card" style="border-color: rgba(34, 197, 94, 0.35);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span style="font-size:13px; font-weight:700;">📡 আপনার নেটওয়ার্কে চালু FTP সার্ভার</span>
+            <button id="scanNetworkBtn" class="btn btn-primary btn-sm">🔍 অটো-স্ক্যান করুন</button>
+          </div>
+          <div id="scanResultsArea" class="servers-list" style="max-height:170px;">
+            <div class="muted" style="font-size:12px;">আপনার ISP-তে কোন কোন FTP সার্ভার সাপোর্ট করে জানতে "অটো-স্ক্যান করুন" চাপুন।</div>
+          </div>
+        </div>
+
+        <div class="add-server-card">
+          <div class="form-group">
+            <label>নতুন সার্ভারের নাম</label>
+            <input type="text" id="newServerName" class="text-input full-width" placeholder="যেমন: CircleFTP, SamOnline, ICC FTP..." />
+          </div>
+          <div class="form-group">
+            <label>সার্ভার লিংক (URL)</label>
+            <input type="text" id="newServerUrl" class="text-input full-width" placeholder="যেমন: http://10.16.100.244/ অথবা http://172.16.50.5/Movies/" />
+          </div>
+          <div class="form-group">
+            <label>ধরন</label>
+            <select id="newServerGroup" class="select-input full-width">
+              <option value="auto">অটো-ডিটেক্ট (সবচেয়ে ভালো)</option>
+              <option value="movies">শুধু মুভি ফোল্ডার</option>
+              <option value="series">শুধু টিভি সিরিজ ফোল্ডার</option>
+            </select>
+          </div>
+          <button id="addServerSubmitBtn" class="btn btn-primary full-width">➕ সার্ভার যুক্ত করুন</button>
+        </div>
+
+        <div class="nav-label" style="padding:4px 0 0;">যুক্ত করা সার্ভারসমূহ</div>
+        <div id="serversList" class="servers-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>⚙️ প্লেয়ার সেটিংস</h3>
+        <button class="icon-btn" id="closeSettingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>ভিডিও চালানোর মাধ্যম</label>
+          <select id="settingPlayerMode" class="select-input full-width">
+            <option value="inapp">অ্যাপের ভেতরেই চালান (Built-in Cinema Player) — সেরা</option>
+            <option value="external">এক্সটার্নাল প্লেয়ার (PotPlayer / VLC / MPV)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>এক্সটার্নাল প্লেয়ার (যদি বাইরের প্লেয়ার ব্যবহার করেন)</label>
+          <select id="detectedPlayerSelect" class="select-input full-width"></select>
+        </div>
+
+        <div class="form-group">
+          <label>কাস্টম প্লেয়ার পাথ (ঐচ্ছিক)</label>
+          <input type="text" id="settingPlayerPath" class="text-input full-width" placeholder="C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe" />
+        </div>
+
+        <div class="form-group" style="flex-direction:row; align-items:center; justify-content:space-between; background:var(--bg-card); padding:10px 12px; border-radius:8px; border:1px solid var(--border);">
+          <label for="settingRememberPrefs" style="margin:0; cursor:pointer;">🧠 শেষ সেটিংস (ভলিউম, কোয়ালিটি ও রিজিউম) মনে রাখুন</label>
+          <input type="checkbox" id="settingRememberPrefs" checked style="width:18px; height:18px; accent-color:var(--accent); cursor:pointer;" />
+        </div>
+
+        <div class="modal-actions">
+          <button id="saveSettingsBtn" class="btn btn-primary">💾 সেভ করুন</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Download Quality Picker Modal -->
+  <div class="modal-backdrop" id="dlQualityModal" style="display:none; z-index:700;">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>⚡ কোন কোয়ালিটিতে ডাউনলোড করবেন?</h3>
+        <button class="icon-btn" id="closeDlQualityModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="dlQualityMovieTitle" class="muted" style="font-weight:600; color:#fff;"></div>
+        <button class="btn btn-primary full-width dl-q-choice" data-dlq="copy" style="justify-content:space-between; padding:12px 16px;">
+          <span>💎 Direct Copy (অরিজিনাল ফাইল)</span>
+          <span style="font-size:11.5px; opacity:.85;">সবচেয়ে ফাস্ট • ৬-থ্রেড</span>
+        </button>
+        <button class="btn btn-ghost full-width dl-q-choice" data-dlq="1080p" style="justify-content:space-between; padding:12px 16px;">
+          <span>🚀 1080p (GPU MP4)</span>
+          <span style="font-size:11.5px; color:var(--muted);">হাই শার্পনেস</span>
+        </button>
+        <button class="btn btn-ghost full-width dl-q-choice" data-dlq="720p" style="justify-content:space-between; padding:12px 16px;">
+          <span>⚡ 720p (কম সাইজ MP4)</span>
+          <span style="font-size:11.5px; color:var(--muted);">ছোট ফাইল</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Fast Download Progress Widget -->
+  <div id="dlFloatWidget" class="dl-float-widget" style="display:none;"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

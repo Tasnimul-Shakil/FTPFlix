@@ -1,0 +1,29 @@
+# Node.js / Electron
+node_modules/
+npm-debug.log*
+*.log
+
+# Local user data, cache & downloaded movies
+data/
+downloads/
+
+# Agent / editor metadata
+.agents/
+skills-lock.json
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Flutter / Android build artifacts
+ftp app/build/
+ftp app/.dart_tool/
+ftp app/.flutter-plugins
+ftp app/.flutter-plugins-dependencies
+ftp app/.idea/
+ftp app/*.iml
+ftp app/android/.gradle/
+ftp app/android/local.properties
+ftp app/android/app/debug/
+ftp app/android/app/profile/
+ftp app/android/app/release/

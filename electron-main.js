@@ -1,0 +1,63 @@
+const { app, BrowserWindow, Menu } = require('electron');
+
+// Enable GPU hardware video decoding & smooth rendering
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-accelerated-video-decode');
+
+process.env.DHAKAFLIX_DESKTOP = '1';
+const { startServer, stopAllStreams, pauseAllDownloadsForExit } = require('./server');
+
+let mainWindow = null;
+let serverHandle = null;
+
+async function createWindow() {
+  // Start embedded local server on a free port (try 3457 first so it won't conflict with any browser server on 3456)
+  let port = 3457;
+  try {
+    serverHandle = await startServer(port);
+  } catch {
+    serverHandle = await startServer(0);
+    port = serverHandle.server.address().port;
+  }
+
+  Menu.setApplicationMenu(null);
+
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 840,
+    minWidth: 1000,
+    minHeight: 650,
+    title: 'DhakaFlix Desktop',
+    backgroundColor: '#0b0d12',
+    autoHideMenuBar: true,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+    },
+  });
+
+  await mainWindow.loadURL(`http://127.0.0.1:${port}`);
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    stopAllStreams();
+  });
+}
+
+app.whenReady().then(createWindow);
+
+app.on('before-quit', () => {
+  pauseAllDownloadsForExit();
+  stopAllStreams();
+});
+
+app.on('window-all-closed', () => {
+  pauseAllDownloadsForExit();
+  stopAllStreams();
+  if (serverHandle?.server) {
+    try { serverHandle.server.close(); } catch {}
+  }
+  app.quit();
+});
