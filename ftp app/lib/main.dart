@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_updater.dart';
 import 'ftp_service.dart';
 import 'player_screen.dart';
 import 'series_screen.dart';
@@ -21,6 +22,8 @@ class FtpFlixApp extends StatefulWidget {
 
 class _FtpFlixAppState extends State<FtpFlixApp> {
   final FtpService _service = FtpService();
+  final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
+  UpdateInfo? _pendingUpdate;
   AppThemeMode _themeMode = AppThemeMode.dark;
   String _lang = 'bn';
   int _tab = 0;
@@ -58,6 +61,32 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
       _lang = savedLang;
     });
     await _loadHomeShelves();
+    _checkAppUpdate(manual: false);
+  }
+
+  Future<void> _checkAppUpdate({required bool manual, BuildContext? snackCtx}) async {
+    final info = await AppUpdater.checkForUpdate();
+    if (!mounted) return;
+    if (info != null) {
+      setState(() => _pendingUpdate = info);
+      final dialogCtx = snackCtx ?? _navKey.currentContext;
+      if (dialogCtx != null && dialogCtx.mounted) {
+        AppUpdater.showUpdateDialog(dialogCtx, info, AppColors.of(_themeMode), _lang);
+      }
+    } else if (manual && snackCtx != null && snackCtx.mounted) {
+      final cur = await AppUpdater.getCurrentVersion();
+      if (!snackCtx.mounted) return;
+      ScaffoldMessenger.of(snackCtx).showSnackBar(
+        SnackBar(
+          content: Text(
+            _lang == 'bn'
+                ? '✅ আপনার অ্যাপটি লেটেস্ট ভার্সনে আছে (v$cur)'
+                : '✅ You are on the latest version (v$cur)',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   Future<void> _loadHomeShelves() async {
@@ -753,6 +782,7 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
   Widget build(BuildContext context) {
     final c = AppColors.of(_themeMode);
     return MaterialApp(
+      navigatorKey: _navKey,
       debugShowCheckedModeBanner: false,
       title: 'FTPFlix',
       theme: ThemeData(scaffoldBackgroundColor: c.bg, useMaterial3: true),
@@ -785,6 +815,32 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
               ],
             ),
             actions: [
+              IconButton(
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(Icons.system_update_outlined, color: _pendingUpdate != null ? Colors.greenAccent : c.muted),
+                    if (_pendingUpdate != null)
+                      Positioned(
+                        right: -2,
+                        top: -2,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle),
+                        ),
+                      ),
+                  ],
+                ),
+                tooltip: _lang == 'bn' ? 'আপডেট চেক করুন' : 'Check for Updates',
+                onPressed: () {
+                  if (_pendingUpdate != null) {
+                    AppUpdater.showUpdateDialog(ctx, _pendingUpdate!, c, _lang);
+                  } else {
+                    _checkAppUpdate(manual: true, snackCtx: ctx);
+                  }
+                },
+              ),
               IconButton(
                 icon: Icon(Icons.radar, color: c.accent),
                 tooltip: 'Auto-Scan FTP Servers',

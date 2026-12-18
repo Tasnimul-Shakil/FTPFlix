@@ -2683,4 +2683,98 @@ document.querySelectorAll('.dl-q-choice').forEach((btn) => {
   });
 })();
 
+// === Desktop Auto-Updater (GitHub Releases) ===
+let pendingAppUpdate = null;
+let appUpdatePollTimer = null;
+
+function openAppUpdateModal(info) {
+  pendingAppUpdate = info;
+  el('appUpdateTitle').textContent = '🚀 নতুন আপডেট এসেছে!';
+  el('appUpdateVersionBadge').textContent = `v${info.currentVersion} → v${info.latestVersion}`;
+  el('appUpdateNotes').textContent = info.notes || 'নতুন ফিচার এবং বাগ ফিক্স যুক্ত হয়েছে।';
+  el('appUpdateProgressWrap').style.display = 'none';
+  const btn = el('appUpdateActionBtn');
+  btn.disabled = false;
+  btn.textContent = '⬇ ডাউনলোড ও চালু করুন';
+  el('appUpdateModal').style.display = 'grid';
+}
+
+async function checkDesktopUpdate(manual = false) {
+  try {
+    const info = await api('/api/app/check-update');
+    if (info.hasUpdate) {
+      pendingAppUpdate = info;
+      const dot = el('appUpdateDot');
+      if (dot) dot.style.display = 'block';
+      openAppUpdateModal(info);
+    } else if (manual) {
+      showToast(`✅ আপনার অ্যাপটি লেটেস্ট ভার্সনে আছে (v${info.currentVersion})`, 3000);
+    }
+  } catch {
+    if (manual) showToast('⚠️ আপডেট চেক করা যায়নি। ইন্টারনেট কানেকশন দেখুন।', 3000);
+  }
+}
+
+async function pollDesktopUpdateDownload() {
+  clearTimeout(appUpdatePollTimer);
+  try {
+    const st = await api('/api/app/update-status');
+    const pct = Math.round((st.progress || 0) * 100);
+    const fmt = (b) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    el('appUpdateProgressWrap').style.display = 'block';
+    el('appUpdateProgressBar').style.width = `${pct}%`;
+    el('appUpdateProgressText').innerHTML = `<span>${pct}%</span><span>${fmt(st.downloadedBytes || 0)}${st.totalBytes ? ' / ' + fmt(st.totalBytes) : ''}</span>`;
+    const btn = el('appUpdateActionBtn');
+
+    if (st.status === 'downloading') {
+      btn.disabled = true;
+      btn.textContent = `⏳ ডাউনলোড হচ্ছে (${pct}%)...`;
+      appUpdatePollTimer = setTimeout(pollDesktopUpdateDownload, 300);
+    } else if (st.status === 'ready') {
+      btn.disabled = false;
+      btn.textContent = '🚀 নতুন ভার্সন চালু করুন';
+      showToast('✅ আপডেট ডাউনলোড সম্পন্ন! চালু করা হচ্ছে...', 4000);
+      await api('/api/app/install-update', { method: 'POST', body: '{}' });
+    } else if (st.status === 'error') {
+      btn.disabled = false;
+      btn.textContent = '↻ আবার চেষ্টা করুন';
+      showToast(`❌ ডাউনলোড ব্যর্থ: ${st.error || 'Unknown error'}`, 4500);
+    }
+  } catch {}
+}
+
+el('appUpdatePill')?.addEventListener('click', () => {
+  if (pendingAppUpdate) openAppUpdateModal(pendingAppUpdate);
+  else checkDesktopUpdate(true);
+});
+
+el('closeAppUpdateModal')?.addEventListener('click', () => {
+  el('appUpdateModal').style.display = 'none';
+});
+el('appUpdateLaterBtn')?.addEventListener('click', () => {
+  el('appUpdateModal').style.display = 'none';
+});
+
+el('appUpdateActionBtn')?.addEventListener('click', async () => {
+  if (!pendingAppUpdate) return;
+  const st = await api('/api/app/update-status');
+  if (st.status === 'ready') {
+    await api('/api/app/install-update', { method: 'POST', body: '{}' });
+    showToast('🚀 নতুন ভার্সন চালু হচ্ছে! পুরনো উইন্ডো বন্ধ করে দিন।', 5000);
+    return;
+  }
+  el('appUpdateActionBtn').disabled = true;
+  el('appUpdateActionBtn').textContent = '⏳ শুরু হচ্ছে...';
+  await api('/api/app/download-update', {
+    method: 'POST',
+    body: JSON.stringify({
+      exeUrl: pendingAppUpdate.exeUrl,
+      latestVersion: pendingAppUpdate.latestVersion,
+      sizeBytes: pendingAppUpdate.sizeBytes,
+    }),
+  });
+  pollDesktopUpdateDownload();
+});
+
 init();
+setTimeout(() => checkDesktopUpdate(false), 3000);

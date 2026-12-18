@@ -16,6 +16,33 @@ if (ffprobePath && ffprobePath.includes('app.asar') && !ffprobePath.includes('ap
 }
 
 const PORT = Number(process.env.PORT) || 3456;
+const APP_VERSION = (() => {
+  try { return require('./package.json').version || '1.0.5'; } catch { return '1.0.5'; }
+})();
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/Tasnimul-Shakil/FTPFlix/releases/latest';
+const appUpdateState = {
+  status: 'idle', // idle | downloading | ready | error
+  progress: 0,
+  downloadedBytes: 0,
+  totalBytes: 0,
+  filePath: null,
+  latestVersion: null,
+  error: null,
+};
+
+function isNewerSemver(latest, current) {
+  const l = String(latest || '').replace(/^[vV]/, '').split('+')[0].split('.');
+  const c = String(current || '').replace(/^[vV]/, '').split('+')[0].split('.');
+  const n = Math.max(l.length, c.length);
+  for (let i = 0; i < n; i++) {
+    const lv = parseInt(l[i] || '0', 10) || 0;
+    const cv = parseInt(c[i] || '0', 10) || 0;
+    if (lv > cv) return true;
+    if (lv < cv) return false;
+  }
+  return false;
+}
+
 const ROOT_DIR = __dirname;
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const DATA_DIR = process.env.FTPFLIX_DATA_DIR || path.join(ROOT_DIR, 'data');
@@ -2469,6 +2496,100 @@ function createAppServer() {
         userData.history = [];
         saveUserData(userData);
         return sendJson(res, 200, { ok: true });
+      }
+
+      if (pathname === '/api/app/check-update' && req.method === 'GET') {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 8000);
+          const r = await fetch(GITHUB_RELEASE_API, {
+            signal: ctrl.signal,
+            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'FTPFlix-Desktop-Updater' },
+          });
+          clearTimeout(t);
+          if (!r.ok) return sendJson(res, 200, { hasUpdate: false, currentVersion: APP_VERSION });
+          const rel = await r.json();
+          const tag = String(rel.tag_name || '').trim();
+          const hasUpdate = tag ? isNewerSemver(tag, APP_VERSION) : false;
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          const exeAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+          return sendJson(res, 200, {
+            hasUpdate: Boolean(hasUpdate && exeAsset),
+            currentVersion: APP_VERSION,
+            latestVersion: tag.replace(/^[vV]/, ''),
+            exeUrl: exeAsset?.browser_download_url || null,
+            fileName: exeAsset?.name || 'FTPFlix-Desktop-Portable.exe',
+            sizeBytes: Number(exeAsset?.size) || 0,
+            notes: String(rel.body || '').trim(),
+            releaseUrl: rel.html_url || 'https://github.com/Tasnimul-Shakil/FTPFlix/releases',
+          });
+        } catch {
+          return sendJson(res, 200, { hasUpdate: false, currentVersion: APP_VERSION });
+        }
+      }
+
+      if (pathname === '/api/app/update-status' && req.method === 'GET') {
+        return sendJson(res, 200, { ...appUpdateState, currentVersion: APP_VERSION });
+      }
+
+      if (pathname === '/api/app/download-update' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const exeUrl = String(body.exeUrl || '').trim();
+        const latestVersion = String(body.latestVersion || 'latest').replace(/[^\w.-]/g, '');
+        if (!exeUrl || !exeUrl.startsWith('https://')) {
+          return sendJson(res, 400, { error: 'Invalid update URL' });
+        }
+        if (appUpdateState.status === 'downloading') {
+          return sendJson(res, 200, { ok: true, state: appUpdateState });
+        }
+        const outPath = path.join(DOWNLOADS_DIR, `FTPFlix-Desktop-v${latestVersion}.exe`);
+        Object.assign(appUpdateState, {
+          status: 'downloading',
+          progress: 0,
+          downloadedBytes: 0,
+          totalBytes: Number(body.sizeBytes) || 0,
+          filePath: outPath,
+          latestVersion,
+          error: null,
+        });
+        (async () => {
+          try {
+            const resp = await fetch(exeUrl, { headers: { 'User-Agent': 'FTPFlix-Desktop-Updater' } });
+            if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+            const len = Number(resp.headers.get('content-length')) || appUpdateState.totalBytes;
+            if (len > 0) appUpdateState.totalBytes = len;
+            const ws = fs.createWriteStream(outPath);
+            const reader = resp.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              ws.write(Buffer.from(value));
+              appUpdateState.downloadedBytes += value.length;
+              if (appUpdateState.totalBytes > 0) {
+                appUpdateState.progress = Math.min(1, appUpdateState.downloadedBytes / appUpdateState.totalBytes);
+              }
+            }
+            await new Promise((resolve, reject) => {
+              ws.end((e) => (e ? reject(e) : resolve()));
+            });
+            appUpdateState.status = 'ready';
+            appUpdateState.progress = 1;
+          } catch (err) {
+            appUpdateState.status = 'error';
+            appUpdateState.error = err.message || 'Download failed';
+          }
+        })();
+        return sendJson(res, 200, { ok: true, state: appUpdateState });
+      }
+
+      if (pathname === '/api/app/install-update' && req.method === 'POST') {
+        const target = appUpdateState.filePath;
+        if (!target || !fs.existsSync(target)) {
+          return sendJson(res, 400, { error: 'ডাউনলোড করা আপডেট ফাইলটি পাওয়া যায়নি।' });
+        }
+        const child = spawn(target, [], { detached: true, stdio: 'ignore' });
+        child.unref();
+        return sendJson(res, 200, { ok: true, filePath: target });
       }
 
       serveStatic(req, res, pathname);
