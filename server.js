@@ -741,7 +741,6 @@ function runFfmpegDownloadWorker(dl) {
       args.push('-vf', is720 ? 'scale=-2:720,format=yuv420p' : 'format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', is720 ? '23' : '19');
     }
     args.push(
-      '-af', 'aresample=async=1:first_pts=0',
       '-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '192k',
       '-avoid_negative_ts', 'make_zero',
       '-movflags', '+faststart', '-f', 'mp4', dl.partPath
@@ -1479,7 +1478,8 @@ async function handleMediaStream(req, res, reqUrl) {
   const probe = await probeMedia(videoUrl);
   const isH264 = probe.videoCodec === 'h264';
   const isHevc = probe.videoCodec === 'hevc';
-  const copyVideo = quality === 'copy' || (quality === 'auto' && isH264);
+  // Only allow -c:v copy at start=0 when explicitly requested; seeking with -c:v copy causes 1.5-4s A/V desync in fragmented MP4!
+  const copyVideo = start === 0 && (quality === 'copy' || (quality === 'auto' && isH264 && !detectedHwEncoder));
 
   const args = [
     '-hide_banner',
@@ -1494,10 +1494,6 @@ async function handleMediaStream(req, res, reqUrl) {
   }
 
   if (start > 0) {
-    if (copyVideo) {
-      // Align both video & audio to the exact same keyframe so -c:v copy never desyncs after seeking!
-      args.push('-noaccurate_seek');
-    }
     args.push('-ss', String(start));
   }
 
@@ -1518,6 +1514,7 @@ async function handleMediaStream(req, res, reqUrl) {
       args.push(
         '-vf', scaleFilter,
         '-c:v', 'h264_qsv',
+        '-bf', '0',
         '-preset', quality === '720p' ? 'veryfast' : 'faster',
         '-global_quality', quality === '720p' ? '23' : '17',
         '-look_ahead', '0',
@@ -1529,6 +1526,7 @@ async function handleMediaStream(req, res, reqUrl) {
       args.push(
         '-vf', scaleFilter,
         '-c:v', 'h264_nvenc',
+        '-bf', '0',
         '-preset', quality === '720p' ? 'p2' : 'p4',
         '-rc', 'vbr',
         '-cq', quality === '720p' ? '23' : '17',
@@ -1540,6 +1538,7 @@ async function handleMediaStream(req, res, reqUrl) {
       args.push(
         '-vf', scaleFilter,
         '-c:v', 'h264_amf',
+        '-bf', '0',
         '-quality', quality === '720p' ? 'speed' : 'balanced',
         '-rc', 'vbr_latency',
         '-b:v', quality === '720p' ? '3500k' : '14000k',
@@ -1550,6 +1549,7 @@ async function handleMediaStream(req, res, reqUrl) {
       args.push(
         '-vf', cpuFilter,
         '-c:v', 'libx264',
+        '-bf', '0',
         '-preset', 'ultrafast',
         '-crf', quality === '720p' ? '23' : '18',
         '-maxrate', quality === '720p' ? '4000k' : '16000k',
@@ -1561,7 +1561,6 @@ async function handleMediaStream(req, res, reqUrl) {
   }
 
   args.push(
-    '-af', 'aresample=async=1:first_pts=0',
     '-c:a', 'aac',
     '-ac', '2',
     '-ar', '48000',
