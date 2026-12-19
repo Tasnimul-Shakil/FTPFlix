@@ -53,6 +53,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _showVolumeBar = false;
   bool _showBrightnessBar = false;
 
+  bool _isHorizontalSeeking = false;
+  double _seekPreviewSec = 0;
+  int _seekDeltaSec = 0;
+  bool _isHold2x = false;
+
   final List<StreamSubscription> _subs = [];
   DateTime _lastSave = DateTime.now();
 
@@ -280,6 +285,49 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _nativeChannel.invokeMethod('setBrightness', {'value': next}).catchError((_) {});
   }
 
+  void _onHorizontalDragStart(DragStartDetails details) {
+    if (_duration.inSeconds <= 0) return;
+    setState(() {
+      _isHorizontalSeeking = true;
+      _seekPreviewSec = _position.inSeconds.toDouble();
+      _seekDeltaSec = 0;
+    });
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details, double screenW) {
+    if (!_isHorizontalSeeking || _duration.inSeconds <= 0) return;
+    final maxSec = _duration.inSeconds.toDouble();
+    final step = (details.delta.dx / screenW) * 180.0;
+    final next = (_seekPreviewSec + step).clamp(0.0, maxSec);
+    setState(() {
+      _seekPreviewSec = next;
+      _seekDeltaSec = next.round() - _position.inSeconds;
+    });
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    if (!_isHorizontalSeeking) return;
+    final target = Duration(seconds: _seekPreviewSec.round());
+    _player.seek(target);
+    setState(() {
+      _isHorizontalSeeking = false;
+    });
+    final sign = _seekDeltaSec >= 0 ? '+' : '-';
+    _flashHud('${_seekDeltaSec >= 0 ? '⏩' : '⏪'} ${_fmt(target)} ($sign${_seekDeltaSec.abs()}s)');
+  }
+
+  void _startHold2x() {
+    if (_isHold2x) return;
+    setState(() => _isHold2x = true);
+    _player.setRate(2.0);
+  }
+
+  void _stopHold2x() {
+    if (!_isHold2x) return;
+    setState(() => _isHold2x = false);
+    _player.setRate(_speed);
+  }
+
   Widget _buildVerticalMeter({
     required IconData icon,
     required double value,
@@ -420,7 +468,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             const Text('⚡ Playback Speed', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-            ...[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => ListTile(
+            ...[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0].map((sp) => ListTile(
                   dense: true,
                   leading: Icon(_speed == sp ? Icons.check_circle : Icons.speed, color: _speed == sp ? const Color(0xFFEA883E) : Colors.white54),
                   title: Text(sp == 1.0 ? 'Normal (1x)' : '${sp}x', style: const TextStyle(color: Colors.white)),
@@ -520,48 +568,138 @@ class _PlayerScreenState extends State<PlayerScreen> {
             fit: _fillScreen ? BoxFit.cover : BoxFit.contain,
           ),
 
-          // 2. Tap, Double-Tap & Vertical Swipe (Left=Brightness, Right=Volume) Gesture Layer
+          // 2. Tap, Double-Tap, Hold-2x, Horizontal Seek & Vertical Swipe Gesture Layer
           LayoutBuilder(
             builder: (_, constraints) {
               final h = constraints.maxHeight > 100 ? constraints.maxHeight : 400.0;
-              return Row(
-                children: [
-                  // Left side: Double-tap -10s + Vertical swipe -> Brightness (bar on RIGHT)
-                  Expanded(
-                    flex: 4,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: _toggleControls,
-                      onDoubleTap: () => _seekBy(-10),
-                      onVerticalDragStart: _onLeftVerticalDragStart,
-                      onVerticalDragUpdate: (d) => _onLeftVerticalDragUpdate(d, h),
-                      onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+              final w = constraints.maxWidth > 100 ? constraints.maxWidth : 600.0;
+              return GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragStart: _onHorizontalDragStart,
+                onHorizontalDragUpdate: (d) => _onHorizontalDragUpdate(d, w),
+                onHorizontalDragEnd: _onHorizontalDragEnd,
+                onHorizontalDragCancel: () => setState(() => _isHorizontalSeeking = false),
+                onLongPressStart: (_) => _startHold2x(),
+                onLongPressEnd: (_) => _stopHold2x(),
+                onLongPressCancel: _stopHold2x,
+                child: Row(
+                  children: [
+                    // Left side: Double-tap -10s + Vertical swipe -> Brightness (bar on RIGHT)
+                    Expanded(
+                      flex: 4,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: _toggleControls,
+                        onDoubleTap: () => _seekBy(-10),
+                        onVerticalDragStart: _onLeftVerticalDragStart,
+                        onVerticalDragUpdate: (d) => _onLeftVerticalDragUpdate(d, h),
+                        onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                      ),
                     ),
-                  ),
-                  // Center strip: Tap to toggle controls
-                  Expanded(
-                    flex: 2,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: _toggleControls,
+                    // Center strip: Tap to toggle controls
+                    Expanded(
+                      flex: 2,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: _toggleControls,
+                      ),
                     ),
-                  ),
-                  // Right side: Double-tap +10s + Vertical swipe -> Volume (bar on LEFT)
-                  Expanded(
-                    flex: 4,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: _toggleControls,
-                      onDoubleTap: () => _seekBy(10),
-                      onVerticalDragStart: _onRightVerticalDragStart,
-                      onVerticalDragUpdate: (d) => _onRightVerticalDragUpdate(d, h),
-                      onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                    // Right side: Double-tap +10s + Vertical swipe -> Volume (bar on LEFT)
+                    Expanded(
+                      flex: 4,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: _toggleControls,
+                        onDoubleTap: () => _seekBy(10),
+                        onVerticalDragStart: _onRightVerticalDragStart,
+                        onVerticalDragUpdate: (d) => _onRightVerticalDragUpdate(d, h),
+                        onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               );
             },
           ),
+
+          // 2a. Hold-to-2x Speed Top Pill
+          if (_isHold2x)
+            Positioned(
+              top: 28,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xDD101218),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: const Color(0xFFEA883E), width: 1.5),
+                    boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10)],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.fast_forward_rounded, color: Color(0xFFEA883E), size: 20),
+                      SizedBox(width: 6),
+                      Text('2x Speed', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // 2d. Horizontal Swipe Seek Preview Pill
+          if (_isHorizontalSeeking)
+            Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xD8101218),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFEA883E), width: 1.5),
+                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16)],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _seekDeltaSec >= 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+                          color: const Color(0xFFEA883E),
+                          size: 26,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _fmt(Duration(seconds: _seekPreviewSec.round())),
+                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '(${_seekDeltaSec >= 0 ? '+' : '-'}${_seekDeltaSec.abs()}s)',
+                          style: const TextStyle(color: Color(0xFFEA883E), fontSize: 14, fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: 190,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: _duration.inSeconds > 0 ? (_seekPreviewSec / _duration.inSeconds).clamp(0.0, 1.0) : 0.0,
+                          minHeight: 5,
+                          backgroundColor: Colors.white24,
+                          valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFEA883E)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           // 2b. Vertical Volume Bar (shown on LEFT when swiping RIGHT side)
           if (_showVolumeBar)
