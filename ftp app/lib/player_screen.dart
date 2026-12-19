@@ -42,6 +42,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double _speed = 1.0;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  int? _videoW;
+  int? _videoH;
   String? _hudText;
   Timer? _hideTimer;
   Timer? _hudTimer;
@@ -96,6 +98,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }));
     _subs.add(_player.stream.duration.listen((d) {
       if (mounted) setState(() => _duration = d);
+    }));
+    _subs.add(_player.stream.width.listen((w) {
+      if (mounted) setState(() => _videoW = w);
+    }));
+    _subs.add(_player.stream.height.listen((h) {
+      if (mounted) setState(() => _videoH = h);
     }));
     _subs.add(_player.stream.position.listen((pos) {
       if (mounted) setState(() => _position = pos);
@@ -208,6 +216,100 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final a = _player.state.track.audio;
     if (a.id == 'no' || a.id == 'auto') return '';
     return _formatTrackName(a.language, a.title, '');
+  }
+
+  String _videoQualityLabel() {
+    final v = _player.state.track.video;
+    final h = _videoH ?? v.h ?? 0;
+    final w = _videoW ?? v.w ?? 0;
+    if (h <= 0 && w <= 0) {
+      final m = RegExp(r'\b(2160p|4K|1080p|720p|480p)\b', caseSensitive: false).firstMatch(_currentTitle);
+      return m?.group(1)?.toUpperCase() ?? 'HD';
+    }
+    if (h >= 2000 || w >= 3800) return '4K';
+    if (h >= 1000 || w >= 1900) return '1080p';
+    if (h >= 700 || w >= 1260) return '720p';
+    if (h >= 460 || w >= 840) return '480p';
+    return '${h > 0 ? h : w}p';
+  }
+
+  void _showQualitySheet() {
+    final vTracks = _player.state.tracks.video.where((t) => t.id != 'no' && t.id != 'auto').toList();
+    final curVideo = _player.state.track.video;
+    final w = _videoW ?? curVideo.w ?? 0;
+    final h = _videoH ?? curVideo.h ?? 0;
+    final qLabel = _videoQualityLabel();
+    final codec = (curVideo.codec ?? '').toUpperCase();
+    final audio = _activeAudioLabel();
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF16161E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text('📺 Video Quality & Info', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E202B),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: const Color(0xFFEA883E), borderRadius: BorderRadius.circular(8)),
+                        child: Text(qLabel, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 13)),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        w > 0 && h > 0 ? '$w × $h' : 'Original Server Stream',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14),
+                      ),
+                    ],
+                  ),
+                  if (codec.isNotEmpty || audio.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      [if (codec.isNotEmpty) 'Codec: $codec', if (audio.isNotEmpty) 'Audio: $audio'].join('  •  '),
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (vTracks.length > 1) ...[
+              const SizedBox(height: 12),
+              const Text('Video Tracks', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13)),
+              ...vTracks.asMap().entries.map((entry) {
+                final vt = entry.value;
+                final selected = vt.id == curVideo.id;
+                final label = vt.w != null && vt.h != null ? '${vt.w}×${vt.h} (${(vt.codec ?? '').toUpperCase()})' : 'Track #${entry.key + 1}';
+                return ListTile(
+                  dense: true,
+                  leading: Icon(selected ? Icons.check_circle : Icons.videocam, color: selected ? const Color(0xFFEA883E) : Colors.white54),
+                  title: Text(label, style: const TextStyle(color: Colors.white)),
+                  onTap: () {
+                    _player.setVideoTrack(vt);
+                    Navigator.pop(context);
+                    _flashHud('📺 $label');
+                  },
+                );
+              }),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _initNativeLevels() async {
@@ -784,6 +886,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
                           ),
                         ),
+                        GestureDetector(
+                          onTap: _showQualitySheet,
+                          child: Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEA883E).withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: const Color(0xFFEA883E).withOpacity(0.75)),
+                            ),
+                            child: Text(_videoQualityLabel(), style: const TextStyle(color: Color(0xFFEA883E), fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
                         if (activeAudio.isNotEmpty)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -903,6 +1018,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           children: [
                             Row(
                               children: [
+                                _actionBtn(Icons.hd_outlined, _videoQualityLabel(), _showQualitySheet),
                                 _actionBtn(Icons.subtitles, 'Audio/Sub', _showAudioSubSheet),
                                 _actionBtn(Icons.speed, '${_speed}x', _showSpeedSheet),
                                 if (hasEpisodes) _actionBtn(Icons.playlist_play, 'Episodes', _showEpisodesSheet),

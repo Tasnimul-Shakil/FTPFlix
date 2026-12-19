@@ -391,6 +391,39 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
     }
   }
 
+  Future<void> _downloadItem(BuildContext ctx, MediaItem item) async {
+    if (ctx.mounted) {
+      ScaffoldMessenger.of(ctx).showSnackBar(
+        SnackBar(content: Text('⬇️ ${item.name} ডাউনলোড হচ্ছে...'), duration: const Duration(seconds: 2)),
+      );
+    }
+    try {
+      String videoUrl = item.url;
+      if (item.kind != 'video') {
+        final video = await _service.resolveFirstVideo(item.url, fallbackName: item.name);
+        if (video == null) {
+          if (ctx.mounted) {
+            ScaffoldMessenger.of(ctx).showSnackBar(
+              const SnackBar(content: Text('📂 এটি একটি ফোল্ডার/সিরিজ — ভেতরে ঢুকে এপিসোড ডাউনলোড করুন।')),
+            );
+          }
+          return;
+        }
+        videoUrl = video.url;
+      }
+      await DownloadManager.instance.startDownload(videoUrl: videoUrl, title: item.name);
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          SnackBar(content: Text('✅ ডাউনলোড শুরু হয়েছে: ${item.name} (Library → ডাউনলোডস দেখুন)'), duration: const Duration(seconds: 2)),
+        );
+      }
+    } catch (e) {
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('❌ ডাউনলোড ব্যর্থ: $e')));
+      }
+    }
+  }
+
   void _showAddServerDialog(BuildContext ctx) {
     final nameCtrl = TextEditingController();
     final urlCtrl = TextEditingController();
@@ -472,20 +505,39 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                     top: 6,
                     left: 6,
                     right: 6,
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(5)),
-                        child: Text(
-                          _activeServer == 'all' && _service.serverNames.length > 1
-                              ? '🖥️ ${item.serverName}'
-                              : (item.group == 'series' ? 'TV' : 'HD'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(5)),
+                            child: Text(
+                              _activeServer == 'all' && _service.serverNames.length > 1
+                                  ? '🖥️ ${item.serverName}'
+                                  : (item.group == 'series' ? 'TV' : 'HD'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                            ),
+                          ),
                         ),
-                      ),
+                        if (item.group != 'series' || item.kind == 'video')
+                          GestureDetector(
+                            onTap: () => _downloadItem(ctx, item),
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: Colors.black87,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white24),
+                              ),
+                              alignment: Alignment.center,
+                              child: Icon(Icons.download_rounded, color: c.accent, size: 15),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -735,7 +787,7 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
               return GestureDetector(
                 onTap: () => Navigator.push(
                   ctx,
-                  MaterialPageRoute(builder: (_) => FolderBrowserScreen(service: _service, url: cat.url, title: cat.name, group: cat.group, colors: c, lang: _lang, onOpenItem: _openItem)),
+                  MaterialPageRoute(builder: (_) => FolderBrowserScreen(service: _service, url: cat.url, title: cat.name, group: cat.group, colors: c, lang: _lang, onOpenItem: _openItem, onDownloadItem: _downloadItem)),
                 ),
                 child: Container(
                   decoration: BoxDecoration(
@@ -819,7 +871,7 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                   trailing: Icon(Icons.chevron_right, color: c.muted),
                   onTap: () => Navigator.push(
                     ctx,
-                    MaterialPageRoute(builder: (_) => FolderBrowserScreen(service: _service, url: cat.url, title: cat.name, group: cat.group, colors: c, lang: _lang, onOpenItem: _openItem)),
+                    MaterialPageRoute(builder: (_) => FolderBrowserScreen(service: _service, url: cat.url, title: cat.name, group: cat.group, colors: c, lang: _lang, onOpenItem: _openItem, onDownloadItem: _downloadItem)),
                   ),
                 ),
               )),
@@ -1323,6 +1375,7 @@ class FolderBrowserScreen extends StatefulWidget {
   final AppColors colors;
   final String lang;
   final Future<void> Function(BuildContext, MediaItem) onOpenItem;
+  final Future<void> Function(BuildContext, MediaItem)? onDownloadItem;
 
   const FolderBrowserScreen({
     super.key,
@@ -1333,6 +1386,7 @@ class FolderBrowserScreen extends StatefulWidget {
     required this.colors,
     required this.lang,
     required this.onOpenItem,
+    this.onDownloadItem,
   });
 
   @override
@@ -1469,7 +1523,7 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => FolderBrowserScreen(service: widget.service, url: e.url, title: e.name, group: widget.group, colors: widget.colors, lang: widget.lang, onOpenItem: widget.onOpenItem),
+          builder: (_) => FolderBrowserScreen(service: widget.service, url: e.url, title: e.name, group: widget.group, colors: widget.colors, lang: widget.lang, onOpenItem: widget.onOpenItem, onDownloadItem: widget.onDownloadItem),
         ),
       );
     } else {
@@ -1523,6 +1577,7 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
                       itemCount: _entries.length,
                       itemBuilder: (_, i) {
                         final e = _entries[i];
+                        final canDl = widget.onDownloadItem != null && !FtpService.isGroupingFolder(e.name) && (widget.group != 'series' || e.kind == 'video');
                         return GestureDetector(
                           onTap: () => _handleTap(e),
                           child: Container(
@@ -1535,7 +1590,33 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(child: _buildVisualCover(e, c)),
+                                Expanded(
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      _buildVisualCover(e, c),
+                                      if (canDl)
+                                        Positioned(
+                                          top: 6,
+                                          right: 6,
+                                          child: GestureDetector(
+                                            onTap: () => widget.onDownloadItem!(context, e),
+                                            child: Container(
+                                              width: 28,
+                                              height: 28,
+                                              decoration: BoxDecoration(
+                                                color: Colors.black87,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(color: Colors.white24),
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: Icon(Icons.download_rounded, color: c.accent, size: 16),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
                                 Padding(
                                   padding: const EdgeInsets.all(7),
                                   child: Text(
@@ -1556,6 +1637,7 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
                       itemCount: _entries.length,
                       itemBuilder: (_, i) {
                         final e = _entries[i];
+                        final canDl = widget.onDownloadItem != null && !FtpService.isGroupingFolder(e.name) && (widget.group != 'series' || e.kind == 'video');
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(11), border: Border.all(color: c.border)),
@@ -1571,7 +1653,18 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
                             ),
                             title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
                             subtitle: Text(e.size.isNotEmpty ? e.size : e.modified, style: TextStyle(color: c.muted, fontSize: 11.5)),
-                            trailing: Icon(Icons.chevron_right, color: c.muted, size: 20),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (canDl)
+                                  IconButton(
+                                    icon: Icon(Icons.download_rounded, color: c.accent, size: 22),
+                                    tooltip: 'Download',
+                                    onPressed: () => widget.onDownloadItem!(context, e),
+                                  ),
+                                Icon(Icons.chevron_right, color: c.muted, size: 20),
+                              ],
+                            ),
                             onTap: () => _handleTap(e),
                           ),
                         );
