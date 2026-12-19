@@ -2671,6 +2671,9 @@ function createAppServer() {
         }
         const child = spawn(target, [], { detached: true, stdio: 'ignore' });
         child.unref();
+        if (typeof global.__quitForUpdate === 'function') {
+          global.__quitForUpdate();
+        }
         return sendJson(res, 200, { ok: true, filePath: target });
       }
 

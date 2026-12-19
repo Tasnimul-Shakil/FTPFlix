@@ -63,6 +63,13 @@ async function createWindow() {
   global.__openFolder = async (dirPath) => {
     if (dirPath) await shell.openPath(dirPath);
   };
+  global.__quitForUpdate = () => {
+    setTimeout(() => {
+      pauseAllDownloadsForExit();
+      stopAllStreams();
+      app.quit();
+    }, 350);
+  };
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
 
