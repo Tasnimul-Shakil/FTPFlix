@@ -2561,6 +2561,68 @@ function createAppServer() {
         return sendJson(res, 200, { ok: true });
       }
 
+      if (pathname === '/api/app/stats' && req.method === 'GET') {
+        const stats = {
+          totalDownloads: 0,
+          exeDownloads: 0,
+          apkDownloads: 0,
+          desktopInstalls: 0,
+          mobileInstalls: 0,
+          releases: [],
+        };
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 8000);
+          const r = await fetch('https://api.github.com/repos/Tasnimul-Shakil/FTPFlix/releases?per_page=30', {
+            signal: ctrl.signal,
+            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'FTPFlix-Stats' },
+          });
+          clearTimeout(t);
+          if (r.ok) {
+            const rels = await r.json();
+            if (Array.isArray(rels)) {
+              for (const rel of rels) {
+                let exe = 0;
+                let apk = 0;
+                for (const a of rel.assets || []) {
+                  const n = String(a.name || '').toLowerCase();
+                  const cnt = Number(a.download_count) || 0;
+                  if (n.endsWith('.exe')) exe += cnt;
+                  else if (n.endsWith('.apk')) apk += cnt;
+                }
+                stats.exeDownloads += exe;
+                stats.apkDownloads += apk;
+                stats.releases.push({
+                  tag: rel.tag_name || '',
+                  publishedAt: rel.published_at || '',
+                  exe,
+                  apk,
+                  total: exe + apk,
+                });
+              }
+              stats.totalDownloads = stats.exeDownloads + stats.apkDownloads;
+            }
+          }
+        } catch {}
+
+        try {
+          const [dRes, mRes] = await Promise.all([
+            fetch('https://abacus.jasoncameron.dev/get/ftpflix_banditxlive/desktop_installs').catch(() => null),
+            fetch('https://abacus.jasoncameron.dev/get/ftpflix_banditxlive/mobile_installs').catch(() => null),
+          ]);
+          if (dRes && dRes.ok) {
+            const d = await dRes.json();
+            stats.desktopInstalls = Number(d.value) || 0;
+          }
+          if (mRes && mRes.ok) {
+            const m = await mRes.json();
+            stats.mobileInstalls = Number(m.value) || 0;
+          }
+        } catch {}
+
+        return sendJson(res, 200, stats);
+      }
+
       if (pathname === '/api/app/check-update' && req.method === 'GET') {
         try {
           let tag = '';
@@ -2715,6 +2777,17 @@ function startServer(port = PORT) {
     srv.on('error', reject);
     srv.listen(port, '127.0.0.1', () => {
       console.log(`DhakaFlix Server running at http://localhost:${port}`);
+      // Privacy-safe anonymous install count (once per install, zero personal data)
+      if (!userData.settings?.statsPingedV1) {
+        fetch('https://abacus.jasoncameron.dev/hit/ftpflix_banditxlive/desktop_installs')
+          .then((r) => {
+            if (r.ok) {
+              userData.settings = { ...(userData.settings || {}), statsPingedV1: true };
+              saveUserData(userData);
+            }
+          })
+          .catch(() => {});
+      }
       resolve({ server: srv, port, stopAllStreams });
     });
   });

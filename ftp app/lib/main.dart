@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_updater.dart';
@@ -71,6 +72,15 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
       if (mounted) setState(() => _appVersion = v);
     });
     _checkAppUpdate(manual: false);
+    if (!(prefs.getBool('statsPingedV1') ?? false)) {
+      // Privacy-safe anonymous install count (once per install, zero personal data)
+      http
+          .get(Uri.parse('https://abacus.jasoncameron.dev/hit/ftpflix_banditxlive/mobile_installs'))
+          .timeout(const Duration(seconds: 6))
+          .then((r) {
+        if (r.statusCode == 200) prefs.setBool('statsPingedV1', true);
+      }).catchError((_) {});
+    }
   }
 
   Future<void> _loadCategoryCollages() async {

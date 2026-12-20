@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FTPFlix Live Stats</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", "Nirmala UI", sans-serif;
+      background: #0f1014;
+      color: #f3f4f6;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+    .wrap { width: 100%; max-width: 780px; }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; flex-wrap: wrap; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg,#f59842,#d96b22); color: #111; font-size: 20px; font-weight: 900; display: grid; place-items: center; }
+    h1 { font-size: 22px; font-weight: 800; }
+    h1 span { color: #ea883e; }
+    button { background: #ea883e; color: #111; border: none; padding: 9px 18px; border-radius: 10px; font-weight: 800; cursor: pointer; }
+    .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .card { background: #171921; border: 1px solid #2a2d3a; border-radius: 14px; padding: 18px; text-align: center; }
+    .card.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.35); }
+    .label { font-size: 12px; color: #9ca3af; font-weight: 600; margin-bottom: 6px; }
+    .val { font-size: 30px; font-weight: 900; }
+    .accent { color: #ea883e; }
+    .green .label { color: #34d399; }
+    .table-box { background: #171921; border: 1px solid #2a2d3a; border-radius: 14px; padding: 14px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid #262936; }
+    th { color: #9ca3af; font-weight: 700; text-align: center; }
+    th:first-child, td:first-child { text-align: left; }
+    td { text-align: center; }
+    .note { margin-top: 14px; font-size: 12px; color: #9ca3af; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div class="brand">
+        <div class="logo">▶</div>
+        <h1>FTP<span>Flix</span> Live Stats</h1>
+      </div>
+      <button onclick="loadStats()">↻ Refresh</button>
+    </div>
+
+    <div class="grid3">
+      <div class="card"><div class="label">মোট ডাউনলোড (GitHub)</div><div class="val accent" id="totalDl">...</div></div>
+      <div class="card"><div class="label">💻 Windows (.exe)</div><div class="val" id="exeDl">...</div></div>
+      <div class="card"><div class="label">📱 Android (.apk)</div><div class="val" id="apkDl">...</div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card green"><div class="label">💻 ইউনিক পিসি ইনস্টল (v1.0.16+)</div><div class="val" id="deskInst">...</div></div>
+      <div class="card green"><div class="label">📱 ইউনিক মোবাইল ইনস্টল (v1.0.16+)</div><div class="val" id="mobInst">...</div></div>
+    </div>
+
+    <div class="table-box">
+      <table>
+        <thead>
+          <tr><th>ভার্সন</th><th>PC (.exe)</th><th>Mobile (.apk)</th><th>মোট</th></tr>
+        </thead>
+        <tbody id="rows"><tr><td colspan="4" style="text-align:center;color:#9ca3af;">লোড হচ্ছে...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="note">🔒 সম্পূর্ণ প্রাইভেসি-সেফ: কোনো নাম, ইমেইল, ফোন নাম্বার বা IP সংরক্ষণ করা হয় না—শুধু অ্যানোনিমাস সংখ্যা।</div>
+  </div>
+
+  <script>
+    async function loadStats() {
+      let exeTotal = 0, apkTotal = 0;
+      try {
+        const res = await fetch('https://api.github.com/repos/Tasnimul-Shakil/FTPFlix/releases?per_page=30');
+        const rels = await res.json();
+        const html = rels.map(r => {
+          let e = 0, a = 0;
+          (r.assets || []).forEach(x => {
+            const n = (x.name || '').toLowerCase();
+            if (n.endsWith('.exe')) e += x.download_count || 0;
+            else if (n.endsWith('.apk')) a += x.download_count || 0;
+          });
+          exeTotal += e; apkTotal += a;
+          return `<tr><td style="font-weight:700">${r.tag_name}</td><td>${e}</td><td>${a}</td><td class="accent" style="font-weight:800">${e+a}</td></tr>`;
+        }).join('');
+        document.getElementById('rows').innerHTML = html || '<tr><td colspan="4">কোনো রিলিজ নেই</td></tr>';
+        document.getElementById('exeDl').textContent = exeTotal;
+        document.getElementById('apkDl').textContent = apkTotal;
+        document.getElementById('totalDl').textContent = exeTotal + apkTotal;
+      } catch {
+        document.getElementById('rows').innerHTML = '<tr><td colspan="4">GitHub API লোড হয়নি (পরে চেষ্টা করুন)</td></tr>';
+      }
+
+      try {
+        const [d, m] = await Promise.all([
+          fetch('https://abacus.jasoncameron.dev/get/ftpflix_banditxlive/desktop_installs').then(r => r.ok ? r.json() : { value: 0 }),
+          fetch('https://abacus.jasoncameron.dev/get/ftpflix_banditxlive/mobile_installs').then(r => r.ok ? r.json() : { value: 0 }),
+        ]);
+        document.getElementById('deskInst').textContent = d.value || 0;
+        document.getElementById('mobInst').textContent = m.value || 0;
+      } catch {}
+    }
+    loadStats();
+  </script>
+</body>
+</html>
