@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'download_manager.dart';
 import 'ftp_service.dart';
 
@@ -42,12 +44,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double _speed = 1.0;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  Duration _buffered = Duration.zero;
   int? _videoW;
   int? _videoH;
   String? _hudText;
   Timer? _hideTimer;
   Timer? _hudTimer;
   Timer? _gestureHudTimer;
+  Timer? _stallTimer;
+  int _stallRetries = 0;
+  int? _pendingResumeSec;
 
   static const MethodChannel _nativeChannel = MethodChannel('com.ftpflix.updater');
   double _volumeLevel = 0.5;
@@ -59,6 +65,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double _seekPreviewSec = 0;
   int _seekDeltaSec = 0;
   bool _isHold2x = false;
+  double _holdSpeed = 2.0;
+  double _holdStartGlobalX = 0;
+  double _holdStartSpeed = 2.0;
+  static const List<double> _holdSpeedStops = [1.5, 1.75, 2.0, 2.25, 2.5, 3.0];
 
   final List<StreamSubscription> _subs = [];
   DateTime _lastSave = DateTime.now();
@@ -86,18 +96,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
       DeviceOrientation.landscapeRight,
     ]);
 
-    _player = Player();
+    _player = Player(
+      configuration: const PlayerConfiguration(
+        bufferSize: 128 * 1024 * 1024,
+      ),
+    );
     _controller = VideoController(_player);
+    _configureMpvNetworkBuffer();
     _initNativeLevels();
+    _loadSavedHoldSpeed();
 
     _subs.add(_player.stream.playing.listen((v) {
       if (mounted) setState(() => _isPlaying = v);
     }));
     _subs.add(_player.stream.buffering.listen((v) {
       if (mounted) setState(() => _isBuffering = v);
+      if (v && _isPlaying) {
+        _scheduleMobileAutoReconnect();
+      } else {
+        _stallTimer?.cancel();
+        if (!v) _stallRetries = 0;
+      }
     }));
     _subs.add(_player.stream.duration.listen((d) {
       if (mounted) setState(() => _duration = d);
+      if (d.inSeconds > 10 && _pendingResumeSec != null) {
+        final target = _pendingResumeSec!;
+        _pendingResumeSec = null;
+        if (target < d.inSeconds - 10) {
+          _player.seek(Duration(seconds: target));
+          _flashHud('⏯ রিজিউম: ${_fmt(Duration(seconds: target))}');
+          // Backup seek in case the HTTP demuxer ignored the very first seek
+          Future.delayed(const Duration(milliseconds: 1400), () {
+            if (mounted && _position.inSeconds < 5 && target > 15) {
+              _player.seek(Duration(seconds: target));
+            }
+          });
+        }
+      }
+    }));
+    _subs.add(_player.stream.buffer.listen((b) {
+      if (mounted) setState(() => _buffered = b);
     }));
     _subs.add(_player.stream.width.listen((w) {
       if (mounted) setState(() => _videoW = w);
@@ -123,19 +162,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _openCurrent() async {
-    final savedSec = widget.service.resumeSeconds[_currentUrl] ?? 0;
     final localPath = DownloadManager.instance.findLocalFile(_currentUrl, _currentTitle);
+    final savedSec = widget.service.resumeSeconds[_currentUrl] ??
+        (localPath != null ? (widget.service.resumeSeconds[localPath] ?? 0) : 0);
+    _pendingResumeSec = savedSec >= 10 ? savedSec : null;
     await _player.open(Media(localPath ?? _currentUrl));
     if (localPath != null) {
       _flashHud('💾 অফলাইন প্লেব্যাক');
-    }
-    if (savedSec >= 10) {
-      Future.delayed(const Duration(milliseconds: 900), () {
-        if (mounted) {
-          _player.seek(Duration(seconds: savedSec));
-          _flashHud('⏯ ${_fmt(Duration(seconds: savedSec))}');
-        }
-      });
     }
   }
 
@@ -312,6 +345,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  Future<void> _configureMpvNetworkBuffer() async {
+    try {
+      final dynamic platform = _player.platform;
+      await platform.setProperty('cache', 'yes');
+      await platform.setProperty('demuxer-max-bytes', '134217728'); // 128 MB read-ahead
+      await platform.setProperty('demuxer-max-back-bytes', '33554432'); // 32 MB back-buffer
+      await platform.setProperty('cache-secs', '120'); // Buffer up to 2 min ahead
+      await platform.setProperty('demuxer-readahead-secs', '120');
+      await platform.setProperty('network-timeout', '20');
+      await platform.setProperty(
+        'stream-lavf-o',
+        'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
+      );
+    } catch (_) {}
+  }
+
+  void _scheduleMobileAutoReconnect() {
+    _stallTimer?.cancel();
+    if (_stallRetries >= 4) return;
+    _stallTimer = Timer(const Duration(seconds: 12), () async {
+      if (!mounted || !_isBuffering || !_isPlaying) return;
+      final localPath = DownloadManager.instance.findLocalFile(_currentUrl, _currentTitle);
+      if (localPath != null) return;
+      _stallRetries++;
+      final resumeAt = _position;
+      _flashHud('🔄 অটো-রিকানেক্ট হচ্ছে ($_stallRetries/4)...');
+      await _player.open(Media(_currentUrl));
+      if (resumeAt.inSeconds > 5) {
+        Future.delayed(const Duration(milliseconds: 900), () {
+          if (mounted) _player.seek(resumeAt);
+        });
+      }
+    });
+  }
+
   Future<void> _initNativeLevels() async {
     try {
       final v = await _nativeChannel.invokeMethod<double>('getVolume');
@@ -418,10 +486,45 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _flashHud('${_seekDeltaSec >= 0 ? '⏩' : '⏪'} ${_fmt(target)} ($sign${_seekDeltaSec.abs()}s)');
   }
 
-  void _startHold2x() {
+  Future<void> _loadSavedHoldSpeed() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble('holdSpeed');
+      if (saved != null && _holdSpeedStops.contains(saved) && mounted) {
+        setState(() => _holdSpeed = saved);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveHoldSpeed(double sp) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble('holdSpeed', sp);
+    } catch (_) {}
+  }
+
+  void _startHold2x(LongPressStartDetails details) {
     if (_isHold2x) return;
-    setState(() => _isHold2x = true);
-    _player.setRate(2.0);
+    setState(() {
+      _isHold2x = true;
+      _holdStartGlobalX = details.globalPosition.dx;
+      _holdStartSpeed = _holdSpeed;
+    });
+    _player.setRate(_holdSpeed);
+  }
+
+  void _updateHold2x(LongPressMoveUpdateDetails details) {
+    if (!_isHold2x) return;
+    final dx = details.globalPosition.dx - _holdStartGlobalX;
+    final baseIdx = _holdSpeedStops.indexOf(_holdStartSpeed).clamp(0, _holdSpeedStops.length - 1);
+    final stepDelta = (dx / 42.0).round();
+    final nextIdx = (baseIdx + stepDelta).clamp(0, _holdSpeedStops.length - 1);
+    final nextSpeed = _holdSpeedStops[nextIdx];
+    if (nextSpeed != _holdSpeed) {
+      setState(() => _holdSpeed = nextSpeed);
+      _player.setRate(nextSpeed);
+      _saveHoldSpeed(nextSpeed);
+    }
   }
 
   void _stopHold2x() {
@@ -488,6 +591,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _hideTimer?.cancel();
     _hudTimer?.cancel();
     _gestureHudTimer?.cancel();
+    _stallTimer?.cancel();
     _nativeChannel.invokeMethod('resetBrightness').catchError((_) {});
     for (final s in _subs) {
       s.cancel();
@@ -681,7 +785,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 onHorizontalDragUpdate: (d) => _onHorizontalDragUpdate(d, w),
                 onHorizontalDragEnd: _onHorizontalDragEnd,
                 onHorizontalDragCancel: () => setState(() => _isHorizontalSeeking = false),
-                onLongPressStart: (_) => _startHold2x(),
+                onLongPressStart: _startHold2x,
+                onLongPressMoveUpdate: _updateHold2x,
                 onLongPressEnd: (_) => _stopHold2x(),
                 onLongPressCancel: _stopHold2x,
                 child: Row(
@@ -724,81 +829,151 @@ class _PlayerScreenState extends State<PlayerScreen> {
             },
           ),
 
-          // 2a. Hold-to-2x Speed Top Pill
+          // 2a. MX-Player Style Hold & Slide Speed Pill (Remembers last chosen speed!)
           if (_isHold2x)
             Positioned(
-              top: 28,
+              top: 26,
               left: 0,
               right: 0,
               child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xDD101218),
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: const Color(0xFFEA883E), width: 1.5),
-                    boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10)],
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.fast_forward_rounded, color: Color(0xFFEA883E), size: 20),
-                      SizedBox(width: 6),
-                      Text('2x Speed', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
-                    ],
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.55),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: const Color(0xFFEA883E).withOpacity(0.85), width: 1.4),
+                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 12)],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.fast_forward_rounded, color: Color(0xFFEA883E), size: 20),
+                              const SizedBox(width: 6),
+                              Text(
+                                '${_holdSpeed}x Speed',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14),
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '⇄ Slide',
+                                style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: _holdSpeedStops.map((sp) {
+                              final active = sp == _holdSpeed;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: active ? 10 : 6,
+                                      height: active ? 10 : 6,
+                                      decoration: BoxDecoration(
+                                        color: active ? const Color(0xFFEA883E) : Colors.white38,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '${sp}x',
+                                      style: TextStyle(
+                                        color: active ? const Color(0xFFEA883E) : Colors.white54,
+                                        fontSize: active ? 11 : 9.5,
+                                        fontWeight: active ? FontWeight.w900 : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
 
-          // 2d. Horizontal Swipe Seek Preview Pill
+          // 2d. Horizontal Swipe Seek Preview Pill (Transparent Liquid Glass Vibe)
           if (_isHorizontalSeeking)
             Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xD8101218),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFEA883E), width: 1.5),
-                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16)],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Colors.white.withOpacity(0.28), width: 1.2),
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withOpacity(0.22), blurRadius: 20),
+                      ],
+                    ),
+                    child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          _seekDeltaSec >= 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
-                          color: const Color(0xFFEA883E),
-                          size: 26,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _seekDeltaSec >= 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+                              color: const Color(0xFFEA883E),
+                              size: 26,
+                              shadows: const [Shadow(color: Colors.black87, blurRadius: 8)],
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _fmt(Duration(seconds: _seekPreviewSec.round())),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w900,
+                                shadows: [Shadow(color: Colors.black87, blurRadius: 10)],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '(${_seekDeltaSec >= 0 ? '+' : '-'}${_seekDeltaSec.abs()}s)',
+                              style: const TextStyle(
+                                color: Color(0xFFEA883E),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _fmt(Duration(seconds: _seekPreviewSec.round())),
-                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '(${_seekDeltaSec >= 0 ? '+' : '-'}${_seekDeltaSec.abs()}s)',
-                          style: const TextStyle(color: Color(0xFFEA883E), fontSize: 14, fontWeight: FontWeight.w800),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: 190,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: _duration.inSeconds > 0 ? (_seekPreviewSec / _duration.inSeconds).clamp(0.0, 1.0) : 0.0,
+                              minHeight: 4,
+                              backgroundColor: Colors.white.withOpacity(0.22),
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFEA883E)),
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: 190,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: _duration.inSeconds > 0 ? (_seekPreviewSec / _duration.inSeconds).clamp(0.0, 1.0) : 0.0,
-                          minHeight: 5,
-                          backgroundColor: Colors.white24,
-                          valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFEA883E)),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -911,32 +1086,57 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             final dlTask = DownloadManager.instance.findTask(_currentUrl, _currentTitle);
                             final isDone = dlTask?.status == 'completed';
                             final isDl = dlTask?.status == 'downloading';
+                            final isPaused = dlTask?.status == 'paused';
                             return IconButton(
-                              tooltip: isDone ? 'Downloaded' : 'Download',
+                              tooltip: isDone
+                                  ? 'Downloaded'
+                                  : isDl
+                                      ? 'Pause Download'
+                                      : isPaused
+                                          ? 'Resume Download'
+                                          : 'Download',
                               icon: isDl
                                   ? SizedBox(
-                                      width: 22,
-                                      height: 22,
+                                      width: 24,
+                                      height: 24,
                                       child: Stack(
                                         alignment: Alignment.center,
                                         children: [
                                           CircularProgressIndicator(value: dlTask!.progress > 0 ? dlTask.progress : null, strokeWidth: 2.2, color: const Color(0xFFEA883E)),
-                                          Text('${dlTask.percent}', style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold)),
+                                          const Icon(Icons.pause_rounded, color: Colors.white, size: 13),
                                         ],
                                       ),
                                     )
-                                  : Icon(isDone ? Icons.download_done_rounded : Icons.download_rounded, color: isDone ? Colors.greenAccent : Colors.white, size: 24),
+                                  : Icon(
+                                      isDone
+                                          ? Icons.download_done_rounded
+                                          : isPaused
+                                              ? Icons.play_arrow_rounded
+                                              : Icons.download_rounded,
+                                      color: isDone
+                                          ? Colors.greenAccent
+                                          : isPaused
+                                              ? const Color(0xFFEA883E)
+                                              : Colors.white,
+                                      size: 24,
+                                    ),
                               onPressed: () async {
                                 if (isDone) {
                                   _flashHud('✅ ইতিমধ্যেই ডাউনলোড করা আছে');
                                   return;
                                 }
                                 if (isDl) {
-                                  _flashHud('⬇️ ডাউনলোড চলছে: ${dlTask!.percent}% (${dlTask.speedMBs.toStringAsFixed(1)} MB/s)');
+                                  DownloadManager.instance.pauseDownload(dlTask!.id);
+                                  _flashHud('⏸ ডাউনলোড পজ হয়েছে (${dlTask.percent}%)');
+                                  return;
+                                }
+                                if (isPaused) {
+                                  DownloadManager.instance.retryDownload(dlTask!.id);
+                                  _flashHud('▶ ডাউনলোড রিজিউম হয়েছে (${dlTask.percent}%)');
                                   return;
                                 }
                                 await DownloadManager.instance.startDownload(videoUrl: _currentUrl, title: _currentTitle);
-                                _flashHud('⬇️ ডাউনলোড শুরু হয়েছে!');
+                                _flashHud('⬇️ ডাউনলোড শুরু হয়েছে! (পজ করতে আবার ট্যাপ করুন)');
                               },
                             );
                           },
@@ -991,23 +1191,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           children: [
                             Text(_fmt(_position), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
                             Expanded(
-                              child: SliderTheme(
-                                data: SliderTheme.of(context).copyWith(
-                                  activeTrackColor: const Color(0xFFE50914),
-                                  inactiveTrackColor: Colors.white30,
-                                  thumbColor: const Color(0xFFE50914),
-                                  trackHeight: 3.5,
-                                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                                ),
-                                child: Slider(
-                                  value: curSec,
-                                  min: 0,
-                                  max: maxSec,
-                                  onChanged: (v) {
-                                    _player.seek(Duration(seconds: v.toInt()));
-                                    _scheduleHide();
-                                  },
-                                ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(99),
+                                      child: LinearProgressIndicator(
+                                        value: _duration.inSeconds > 0
+                                            ? (_buffered.inSeconds / _duration.inSeconds).clamp(0.0, 1.0)
+                                            : 0.0,
+                                        minHeight: 3.5,
+                                        backgroundColor: Colors.white24,
+                                        valueColor: const AlwaysStoppedAnimation<Color>(Colors.white60),
+                                      ),
+                                    ),
+                                  ),
+                                  SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      activeTrackColor: const Color(0xFFE50914),
+                                      inactiveTrackColor: Colors.transparent,
+                                      thumbColor: const Color(0xFFE50914),
+                                      trackHeight: 3.5,
+                                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                                    ),
+                                    child: Slider(
+                                      value: curSec,
+                                      min: 0,
+                                      max: maxSec,
+                                      onChanged: (v) {
+                                        _player.seek(Duration(seconds: v.toInt()));
+                                        _scheduleHide();
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             Text(_fmt(_duration), style: const TextStyle(color: Colors.white70, fontSize: 12)),

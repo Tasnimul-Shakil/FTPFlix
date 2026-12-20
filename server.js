@@ -1490,7 +1490,15 @@ async function handleMediaStream(req, res, reqUrl) {
   ];
 
   if (!isLocal) {
-    args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '3');
+    args.push(
+      '-reconnect', '1',
+      '-reconnect_streamed', '1',
+      '-reconnect_on_network_error', '1',
+      '-reconnect_on_http_error', '4xx,5xx',
+      '-reconnect_delay_max', '3',
+      '-rw_timeout', '15000000',
+      '-thread_queue_size', '1024'
+    );
   }
 
   if (start > 0) {

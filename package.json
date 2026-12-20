@@ -1,6 +1,6 @@
 {
   "name": "ftpflix-desktop",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "description": "FTPFlix Multi-Server ISP/BDIX Movie & TV Series Instant Streamer",
   "main": "electron-main.js",
   "scripts": {

@@ -128,6 +128,21 @@ class DownloadManager extends ChangeNotifier {
     return _tasks[expected];
   }
 
+  Future<void> downloadSeasonSequential(List<({String url, String title})> items) async {
+    for (final item in items) {
+      final existing = findTask(item.url, item.title);
+      if (existing != null && existing.status == 'completed') continue;
+      final task = await startDownload(videoUrl: item.url, title: item.title);
+      // Wait for this episode to finish (or be paused/cancelled/errored) before starting the next one
+      while (task.status == 'downloading') {
+        await Future.delayed(const Duration(milliseconds: 600));
+      }
+      if (task.status == 'paused' || task.status == 'cancelled') {
+        break;
+      }
+    }
+  }
+
   Future<DownloadTask> startDownload({required String videoUrl, required String title}) async {
     final dir = await getDownloadsDir();
     final fileName = _fileNameFor(videoUrl, title);
@@ -172,6 +187,15 @@ class DownloadManager extends ChangeNotifier {
     return task;
   }
 
+  void pauseDownload(String id) {
+    final t = _tasks[id];
+    if (t == null || t.status != 'downloading') return;
+    t.status = 'paused';
+    t.speedMBs = 0;
+    try { t._client?.close(force: true); } catch (_) {}
+    notifyListeners();
+  }
+
   void retryDownload(String id) {
     final task = _tasks[id];
     if (task == null || task.status == 'downloading' || task.status == 'completed') return;
@@ -185,7 +209,7 @@ class DownloadManager extends ChangeNotifier {
     const int maxRetries = 25;
     int attempt = 0;
 
-    while (attempt <= maxRetries && task.status != 'cancelled') {
+    while (attempt <= maxRetries && task.status != 'cancelled' && task.status != 'paused') {
       final client = HttpClient()
         ..autoUncompress = false
         ..connectionTimeout = const Duration(seconds: 20)
@@ -246,7 +270,7 @@ class DownloadManager extends ChangeNotifier {
         int bytesThisAttempt = 0;
 
         await for (final chunk in resp) {
-          if (task.status == 'cancelled') break;
+          if (task.status == 'cancelled' || task.status == 'paused') break;
           sink.add(chunk);
           task.downloadedBytes += chunk.length;
           bytesSinceTick += chunk.length;
@@ -271,6 +295,11 @@ class DownloadManager extends ChangeNotifier {
         if (task.status == 'cancelled') {
           if (partFile.existsSync()) partFile.deleteSync();
           _tasks.remove(task.id);
+          notifyListeners();
+          return;
+        }
+        if (task.status == 'paused') {
+          task.speedMBs = 0;
           notifyListeners();
           return;
         }
@@ -302,6 +331,11 @@ class DownloadManager extends ChangeNotifier {
           final pf = File(partPath);
           if (pf.existsSync()) pf.deleteSync();
           _tasks.remove(task.id);
+          notifyListeners();
+          return;
+        }
+        if (task.status == 'paused') {
+          task.speedMBs = 0;
           notifyListeners();
           return;
         }

@@ -185,7 +185,42 @@ class _SeriesScreenState extends State<SeriesScreen> {
                         if (v != null && v != _seasonIdx) _switchSeason(v);
                       },
                     ),
-                    Text('${_episodes.length} Episodes', style: TextStyle(color: c.muted, fontSize: 12.5)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_episodes.isNotEmpty)
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: c.accent,
+                              foregroundColor: c.accentText,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            ),
+                            onPressed: () async {
+                              final seasonName = _seasons[_seasonIdx].name;
+                              final items = _episodes
+                                  .map((ep) => (
+                                        url: ep.url,
+                                        title: ep.name.replaceAll(RegExp(r'\.[^.]+$'), '').replaceAll('.', ' '),
+                                      ))
+                                  .toList();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('⬇️ $seasonName ডাউনলোড কিউতে যুক্ত হয়েছে (${items.length} টি এপিসোড)'),
+                                  duration: const Duration(seconds: 3),
+                                ),
+                              );
+                              await DownloadManager.instance.downloadSeasonSequential(items);
+                            },
+                            icon: const Icon(Icons.download_rounded, size: 16),
+                            label: Text('সব (${_episodes.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          ),
+                        const SizedBox(width: 8),
+                        Text('${_episodes.length} Ep', style: TextStyle(color: c.muted, fontSize: 12)),
+                      ],
+                    ),
                   ],
                 ),
               ),

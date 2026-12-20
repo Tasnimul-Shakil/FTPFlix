@@ -1021,6 +1021,25 @@ function updateCinemaTimeUI() {
     const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
     el('nfSeekFill').style.width = `${pct}%`;
   }
+  const bufEl = el('nfSeekBuffered');
+  if (bufEl && dur > 0 && video.buffered && video.buffered.length > 0) {
+    const localCur = video.currentTime || 0;
+    let bufEndLocal = 0;
+    for (let i = 0; i < video.buffered.length; i++) {
+      const s = video.buffered.start(i);
+      const e = video.buffered.end(i);
+      if (localCur >= s - 1 && localCur <= e + 1) {
+        bufEndLocal = e;
+        break;
+      }
+      if (e > bufEndLocal) bufEndLocal = e;
+    }
+    const bufTotal = cinema.directPlay ? bufEndLocal : cinema.offsetSec + bufEndLocal;
+    const bufPct = Math.min(100, Math.max(0, (bufTotal / dur) * 100));
+    bufEl.style.width = `${bufPct}%`;
+  } else if (bufEl) {
+    bufEl.style.width = '0%';
+  }
   el('playPauseBtn').innerHTML = video.paused ? SVG_PLAY : SVG_PAUSE;
   el('cinemaCenterPlay').style.display = video.paused && el('cinemaLoader').style.display === 'none' ? 'grid' : 'none';
 }
@@ -1656,7 +1675,10 @@ async function openSeriesDetailPage(url, title) {
           </select>
           <span id="crEpCountText" class="muted">${currentEpisodes.length} Episodes</span>
         </div>
-        <button class="btn btn-ghost btn-sm" id="crOrderBtn">⇅ Oldest First</button>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="btn btn-primary btn-sm" id="crDownloadSeasonBtn">⬇️ Download Season</button>
+          <button class="btn btn-ghost btn-sm" id="crOrderBtn">⇅ Oldest First</button>
+        </div>
       </div>
 
       <div id="crEpGrid" class="cr-ep-grid"></div>
@@ -1667,6 +1689,36 @@ async function openSeriesDetailPage(url, title) {
       grid.innerHTML = '';
       el('crEpCountText').textContent = `${currentEpisodes.length} Episodes`;
       el('resultStats').textContent = `${seasons.length} Season • ${currentEpisodes.length} Episodes`;
+      const dlSeasonBtn = el('crDownloadSeasonBtn');
+      if (dlSeasonBtn) {
+        const curSeasonName = seasons[activeSeasonIdx]?.name || 'Season';
+        dlSeasonBtn.textContent = `⬇️ Download ${curSeasonName} (${currentEpisodes.length})`;
+        dlSeasonBtn.onclick = async () => {
+          if (currentEpisodes.length === 0) return;
+          dlSeasonBtn.disabled = true;
+          let queued = 0;
+          const total = currentEpisodes.length;
+          for (let i = 0; i < total; i++) {
+            const ep = currentEpisodes[i];
+            if (isItemDownloaded(ep.name, ep.url)) continue;
+            const epTitle = ep.name.replace(/\.[^.]+$/, '').replace(/\./g, ' ');
+            try {
+              await api('/api/downloads/start', {
+                method: 'POST',
+                body: JSON.stringify({ url: ep.url, title: epTitle, quality: 'copy', autoPlay: false }),
+              });
+              queued++;
+            } catch {}
+          }
+          dlSeasonBtn.disabled = false;
+          if (queued > 0) {
+            pollDownloads();
+            showToast(`⬇️ ${queued} টি এপিসোড ডাউনলোড শুরু হয়েছে (${curSeasonName})!`, 4000);
+          } else {
+            showToast('✅ এই সিজনের সব এপিসোড ইতিমধ্যেই ডাউনলোড করা আছে!', 3000);
+          }
+        };
+      }
 
       if (currentEpisodes.length === 0) {
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><div class="big-icon">📭</div><div>এই সিজনে কোনো ভিডিও ফাইল পাওয়া যায়নি।</div></div>`;
@@ -2152,7 +2204,30 @@ cinemaOverlay.addEventListener('click', (e) => {
   resetHideControlsTimer();
 });
 
+let cinemaStallTimer = null;
+let cinemaAutoRetryCount = 0;
+function clearCinemaStallTimer() {
+  if (cinemaStallTimer) {
+    clearTimeout(cinemaStallTimer);
+    cinemaStallTimer = null;
+  }
+}
+function scheduleCinemaAutoReconnect(delayMs = 11000) {
+  clearCinemaStallTimer();
+  if (!cinema.active || cinema.videoUrl?.startsWith('local://') || cinemaAutoRetryCount >= 4) return;
+  cinemaStallTimer = setTimeout(() => {
+    if (!cinema.active || cinemaVideo.paused || cinemaAutoRetryCount >= 4) return;
+    cinemaAutoRetryCount++;
+    const resumeAt = Math.max(0, getCurrentPlaybackSec());
+    el('cinemaLoader').style.display = 'flex';
+    el('cinemaLoaderText').textContent = `🔄 অটো-রিকানেক্ট হচ্ছে (${cinemaAutoRetryCount}/4)...`;
+    startCinemaStreamAt(resumeAt);
+  }, delayMs);
+}
+
 cinemaVideo.addEventListener('playing', () => {
+  clearCinemaStallTimer();
+  cinemaAutoRetryCount = 0;
   el('cinemaLoader').style.display = 'none';
   updateCinemaTimeUI();
   resetHideControlsTimer();
@@ -2162,6 +2237,19 @@ cinemaVideo.addEventListener('waiting', () => {
     el('cinemaLoader').style.display = 'flex';
     el('cinemaLoaderText').textContent = 'বাফারিং হচ্ছে...';
     el('cinemaCenterPlay').style.display = 'none';
+    scheduleCinemaAutoReconnect(11000);
+  }
+});
+cinemaVideo.addEventListener('stalled', () => {
+  if (cinema.active && !cinemaVideo.paused) {
+    el('cinemaLoader').style.display = 'flex';
+    el('cinemaLoaderText').textContent = 'কানেকশন ধীর — অটো-রিকানেক্ট হচ্ছে...';
+    scheduleCinemaAutoReconnect(9000);
+  }
+});
+cinemaVideo.addEventListener('error', () => {
+  if (cinema.active) {
+    scheduleCinemaAutoReconnect(2200);
   }
 });
 cinemaVideo.addEventListener('timeupdate', () => {
@@ -2827,6 +2915,14 @@ el('aboutDevBtn')?.addEventListener('click', () => {
 });
 el('closeAboutDevModal')?.addEventListener('click', () => {
   el('aboutDevModal').style.display = 'none';
+});
+el('copyBkashBtn')?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText('01515214709');
+    showToast('✅ বিকাশ নাম্বার কপি হয়েছে: 01515214709', 2600);
+  } catch {
+    showToast('💖 bKash: 01515214709', 3500);
+  }
 });
 
 init();

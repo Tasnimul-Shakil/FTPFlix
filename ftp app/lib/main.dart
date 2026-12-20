@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_updater.dart';
@@ -930,15 +931,23 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                                       ? '${isBn ? 'অফলাইন রেডি' : 'Offline Ready'} • ${fmtMb(dl.totalBytes)}'
                                       : isDl
                                           ? '${dl.percent}% • ${fmtMb(dl.downloadedBytes)}${dl.totalBytes > 0 ? ' / ${fmtMb(dl.totalBytes)}' : ''} • ${dl.speedMBs.toStringAsFixed(1)} MB/s'
-                                          : '❌ ${dl.error ?? 'Failed'}',
-                                  style: TextStyle(color: isDone ? Colors.greenAccent : c.muted, fontSize: 11.5),
+                                          : dl.status == 'paused'
+                                              ? '${isBn ? 'পজ করা আছে' : 'Paused'} • ${dl.percent}% • ${fmtMb(dl.downloadedBytes)}'
+                                              : '❌ ${dl.error ?? 'Failed'}',
+                                  style: TextStyle(color: isDone ? Colors.greenAccent : dl.status == 'paused' ? c.accent : c.muted, fontSize: 11.5),
                                 ),
                               ],
                             ),
                           ),
-                          if (dl.status == 'error')
+                          if (isDl)
                             IconButton(
-                              icon: Icon(Icons.refresh_rounded, color: c.accent, size: 24),
+                              icon: Icon(Icons.pause_rounded, color: c.accent, size: 24),
+                              tooltip: 'Pause',
+                              onPressed: () => DownloadManager.instance.pauseDownload(dl.id),
+                            ),
+                          if (dl.status == 'error' || dl.status == 'paused')
+                            IconButton(
+                              icon: Icon(dl.status == 'paused' ? Icons.play_arrow_rounded : Icons.refresh_rounded, color: c.accent, size: 24),
                               tooltip: 'Resume / Retry',
                               onPressed: () => DownloadManager.instance.retryDownload(dl.id),
                             ),
@@ -1044,6 +1053,54 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                       ? 'FTPFlix তৈরি করা হয়েছে বাংলাদেশের লোকাল ISP ও BDIX সার্ভার থেকে কোনো বাফারিং ও অ্যাড ছাড়াই স্মুথলি মুভি, টিভি সিরিজ এবং অ্যানিমে দেখার জন্য।\n\nটেকনোলজি: Flutter + MediaKit (libmpv) মোবাইল অ্যাপ এবং Electron + Node.js + FFmpeg GPU ডেক্সটপ অ্যাপ।'
                       : 'FTPFlix is built for fast, modern, ad-free local ISP & BDIX movie, TV series, and anime streaming across Android & Windows.\n\nBuilt With: Flutter + MediaKit (libmpv) for Android & Electron + Node.js + FFmpeg GPU for Windows.',
                   style: TextStyle(color: c.muted, fontSize: 12.5, height: 1.45),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2136E).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2136E).withOpacity(0.5)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isBn ? '💖 সাপোর্ট / ডোনেট (bKash)' : '💖 Support / Donate (bKash)',
+                            style: const TextStyle(color: Color(0xFFFF5EA3), fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '01515214709',
+                            style: TextStyle(color: c.text, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 0.6),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE2136E),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(const ClipboardData(text: '01515214709'));
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            content: Text(isBn ? '✅ বিকাশ নাম্বার কপি হয়েছে: 01515214709' : '✅ bKash number copied: 01515214709'),
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 15),
+                      label: Text(isBn ? 'কপি' : 'Copy', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
