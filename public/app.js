@@ -800,16 +800,31 @@ function renderNetflixPopovers() {
     speedList.appendChild(b);
   });
 
-  // 2. Quality list
+  // 2. Quality list (dynamically hide options higher than the source video resolution!)
   const qList = el('qualityMenuList');
   qList.innerHTML = '';
-  [
-    { v: 'auto', label: 'Auto (1080p GPU)' },
-    { v: '720p', label: '720p Smooth' },
-    { v: 'copy', label: 'Direct Copy' },
-  ].forEach((opt) => {
+  const srcH = Number(cinema.probe?.height) || 0;
+  const srcW = Number(cinema.probe?.width) || 0;
+  let resTier = 1080; // default if unknown
+  if (srcH >= 1900 || srcW >= 3600) resTier = 2160;
+  else if (srcH >= 900 || srcW >= 1600) resTier = 1080;
+  else if (srcH >= 600 || srcW >= 1000) resTier = 720;
+  else if (srcH > 0 || srcW > 0) resTier = 480;
+
+  const qualityOptions = [];
+  if (resTier >= 1080) {
+    qualityOptions.push({ v: 'auto', label: `Auto (${resTier >= 2160 ? '4K' : '1080p'} GPU)` });
+  }
+  if (resTier >= 720) {
+    qualityOptions.push({ v: '720p', label: resTier >= 1080 ? '720p Smooth' : '720p GPU Smooth' });
+  }
+  const origLabel = resTier === 480 ? 'Direct Copy (480p Original)' : resTier === 720 ? 'Direct Copy (720p Original)' : 'Direct Copy (Original)';
+  qualityOptions.push({ v: 'copy', label: origLabel });
+
+  qualityOptions.forEach((opt) => {
     const b = document.createElement('button');
-    b.className = `nf-pop-item ${cinema.quality === opt.v ? 'active' : ''}`;
+    const isActive = cinema.quality === opt.v || (resTier < 1080 && cinema.quality === 'auto' && opt.v === (resTier >= 720 ? '720p' : 'copy'));
+    b.className = `nf-pop-item ${isActive ? 'active' : ''}`;
     b.textContent = opt.label;
     b.addEventListener('click', (e) => {
       e.stopPropagation();
