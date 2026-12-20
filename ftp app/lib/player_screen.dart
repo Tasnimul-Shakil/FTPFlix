@@ -52,8 +52,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _hudTimer;
   Timer? _gestureHudTimer;
   Timer? _stallTimer;
+  Timer? _holdShrinkTimer;
   int _stallRetries = 0;
   int? _pendingResumeSec;
+  bool _isLocked = false;
+  bool _showUnlockBtn = false;
+  bool _inPip = false;
+  bool _holdBarExpanded = true;
 
   static const MethodChannel _nativeChannel = MethodChannel('com.ftpflix.updater');
   double _volumeLevel = 0.5;
@@ -105,6 +110,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _configureMpvNetworkBuffer();
     _initNativeLevels();
     _loadSavedHoldSpeed();
+    _nativeChannel.invokeMethod('setPipEnabled', {'enabled': true}).catchError((_) {});
+    _nativeChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onPipChanged' && mounted) {
+        final inPip = call.arguments == true;
+        setState(() {
+          _inPip = inPip;
+          if (inPip) _showControls = false;
+        });
+      }
+    });
 
     _subs.add(_player.stream.playing.listen((v) {
       if (mounted) setState(() => _isPlaying = v);
@@ -503,34 +518,61 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } catch (_) {}
   }
 
+  void _scheduleHoldShrink() {
+    _holdShrinkTimer?.cancel();
+    _holdShrinkTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _isHold2x) {
+        setState(() => _holdBarExpanded = false);
+      }
+    });
+  }
+
   void _startHold2x(LongPressStartDetails details) {
-    if (_isHold2x) return;
+    if (_isHold2x || _isLocked || _inPip) return;
     setState(() {
       _isHold2x = true;
+      _holdBarExpanded = true;
       _holdStartGlobalX = details.globalPosition.dx;
       _holdStartSpeed = _holdSpeed;
     });
     _player.setRate(_holdSpeed);
+    _scheduleHoldShrink();
   }
 
   void _updateHold2x(LongPressMoveUpdateDetails details) {
-    if (!_isHold2x) return;
+    if (!_isHold2x || _isLocked || _inPip) return;
     final dx = details.globalPosition.dx - _holdStartGlobalX;
     final baseIdx = _holdSpeedStops.indexOf(_holdStartSpeed).clamp(0, _holdSpeedStops.length - 1);
-    final stepDelta = (dx / 42.0).round();
+    final stepDelta = (dx / 38.0).round();
     final nextIdx = (baseIdx + stepDelta).clamp(0, _holdSpeedStops.length - 1);
     final nextSpeed = _holdSpeedStops[nextIdx];
-    if (nextSpeed != _holdSpeed) {
-      setState(() => _holdSpeed = nextSpeed);
+    if (nextSpeed != _holdSpeed || !_holdBarExpanded) {
+      setState(() {
+        _holdSpeed = nextSpeed;
+        _holdBarExpanded = true;
+      });
       _player.setRate(nextSpeed);
       _saveHoldSpeed(nextSpeed);
+      _scheduleHoldShrink();
     }
   }
 
   void _stopHold2x() {
+    _holdShrinkTimer?.cancel();
     if (!_isHold2x) return;
-    setState(() => _isHold2x = false);
+    setState(() {
+      _isHold2x = false;
+      _holdBarExpanded = true;
+    });
     _player.setRate(_speed);
+  }
+
+  Future<void> _enterPip() async {
+    try {
+      await _nativeChannel.invokeMethod('enterPiP');
+    } catch (_) {
+      _flashHud('⚠️ PiP এই ডিভাইসে সাপোর্ট করছে না');
+    }
   }
 
   Widget _buildVerticalMeter({
@@ -592,6 +634,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _hudTimer?.cancel();
     _gestureHudTimer?.cancel();
     _stallTimer?.cancel();
+    _holdShrinkTimer?.cancel();
+    _nativeChannel.invokeMethod('setPipEnabled', {'enabled': false}).catchError((_) {});
+    _nativeChannel.setMethodCallHandler(null);
     _nativeChannel.invokeMethod('resetBrightness').catchError((_) {});
     for (final s in _subs) {
       s.cancel();
@@ -775,132 +820,160 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ),
 
           // 2. Tap, Double-Tap, Hold-2x, Horizontal Seek & Vertical Swipe Gesture Layer
-          LayoutBuilder(
-            builder: (_, constraints) {
-              final h = constraints.maxHeight > 100 ? constraints.maxHeight : 400.0;
-              final w = constraints.maxWidth > 100 ? constraints.maxWidth : 600.0;
-              return GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onHorizontalDragStart: _onHorizontalDragStart,
-                onHorizontalDragUpdate: (d) => _onHorizontalDragUpdate(d, w),
-                onHorizontalDragEnd: _onHorizontalDragEnd,
-                onHorizontalDragCancel: () => setState(() => _isHorizontalSeeking = false),
-                onLongPressStart: _startHold2x,
-                onLongPressMoveUpdate: _updateHold2x,
-                onLongPressEnd: (_) => _stopHold2x(),
-                onLongPressCancel: _stopHold2x,
-                child: Row(
-                  children: [
-                    // Left side: Double-tap -10s + Vertical swipe -> Brightness (bar on RIGHT)
-                    Expanded(
-                      flex: 4,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: _toggleControls,
-                        onDoubleTap: () => _seekBy(-10),
-                        onVerticalDragStart: _onLeftVerticalDragStart,
-                        onVerticalDragUpdate: (d) => _onLeftVerticalDragUpdate(d, h),
-                        onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+          if (_isLocked && !_inPip)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                setState(() => _showUnlockBtn = !_showUnlockBtn);
+              },
+            )
+          else if (!_inPip)
+            LayoutBuilder(
+              builder: (_, constraints) {
+                final h = constraints.maxHeight > 100 ? constraints.maxHeight : 400.0;
+                final w = constraints.maxWidth > 100 ? constraints.maxWidth : 600.0;
+                return GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragStart: _onHorizontalDragStart,
+                  onHorizontalDragUpdate: (d) => _onHorizontalDragUpdate(d, w),
+                  onHorizontalDragEnd: _onHorizontalDragEnd,
+                  onHorizontalDragCancel: () => setState(() => _isHorizontalSeeking = false),
+                  onLongPressStart: _startHold2x,
+                  onLongPressMoveUpdate: _updateHold2x,
+                  onLongPressEnd: (_) => _stopHold2x(),
+                  onLongPressCancel: _stopHold2x,
+                  child: Row(
+                    children: [
+                      // Left side: Double-tap -10s + Vertical swipe -> Brightness (bar on RIGHT)
+                      Expanded(
+                        flex: 4,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _toggleControls,
+                          onDoubleTap: () => _seekBy(-10),
+                          onVerticalDragStart: _onLeftVerticalDragStart,
+                          onVerticalDragUpdate: (d) => _onLeftVerticalDragUpdate(d, h),
+                          onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                        ),
                       ),
-                    ),
-                    // Center strip: Tap to toggle controls
-                    Expanded(
-                      flex: 2,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: _toggleControls,
+                      // Center strip: Tap to toggle controls
+                      Expanded(
+                        flex: 2,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _toggleControls,
+                        ),
                       ),
-                    ),
-                    // Right side: Double-tap +10s + Vertical swipe -> Volume (bar on LEFT)
-                    Expanded(
-                      flex: 4,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: _toggleControls,
-                        onDoubleTap: () => _seekBy(10),
-                        onVerticalDragStart: _onRightVerticalDragStart,
-                        onVerticalDragUpdate: (d) => _onRightVerticalDragUpdate(d, h),
-                        onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                      // Right side: Double-tap +10s + Vertical swipe -> Volume (bar on LEFT)
+                      Expanded(
+                        flex: 4,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _toggleControls,
+                          onDoubleTap: () => _seekBy(10),
+                          onVerticalDragStart: _onRightVerticalDragStart,
+                          onVerticalDragUpdate: (d) => _onRightVerticalDragUpdate(d, h),
+                          onVerticalDragEnd: (_) => _scheduleGestureHudHide(),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+                    ],
+                  ),
+                );
+              },
+            ),
 
-          // 2a. MX-Player Style Hold & Slide Speed Pill (Remembers last chosen speed!)
-          if (_isHold2x)
+          // 2lock. Floating Unlock Button when Screen is Locked
+          if (_isLocked && _showUnlockBtn && !_inPip)
             Positioned(
-              top: 26,
+              left: 22,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.12),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white.withOpacity(0.35), width: 1.2),
+                      ),
+                      child: IconButton(
+                        icon: const Icon(Icons.lock_rounded, color: Color(0xFFEA883E), size: 24),
+                        tooltip: 'Unlock Controls',
+                        onPressed: () {
+                          setState(() {
+                            _isLocked = false;
+                            _showUnlockBtn = false;
+                            _showControls = true;
+                          });
+                          _scheduleHide();
+                          _flashHud('🔓 আনলক হয়েছে');
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // 2a. Compact Liquid-Glass MX Hold-Slide Speed Pill (Auto-shrinks to tiny badge!)
+          if (_isHold2x && !_inPip)
+            Positioned(
+              top: 18,
               left: 0,
               right: 0,
               child: Center(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(99),
                   child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      padding: _holdBarExpanded
+                          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
+                          : const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.55),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: const Color(0xFFEA883E).withOpacity(0.85), width: 1.4),
-                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 12)],
+                        color: Colors.white.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: Colors.white.withOpacity(0.28), width: 1.0),
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.fast_forward_rounded, color: Color(0xFFEA883E), size: 20),
-                              const SizedBox(width: 6),
-                              Text(
-                                '${_holdSpeed}x Speed',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14),
-                              ),
-                              const SizedBox(width: 8),
-                              const Text(
-                                '⇄ Slide',
-                                style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: _holdSpeedStops.map((sp) {
-                              final active = sp == _holdSpeed;
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 6),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: active ? 10 : 6,
-                                      height: active ? 10 : 6,
-                                      decoration: BoxDecoration(
-                                        color: active ? const Color(0xFFEA883E) : Colors.white38,
-                                        shape: BoxShape.circle,
-                                      ),
+                      child: _holdBarExpanded
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: _holdSpeedStops.map((sp) {
+                                final active = sp == _holdSpeed;
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                                  child: Text(
+                                    '${sp}x',
+                                    style: TextStyle(
+                                      color: active ? const Color(0xFFEA883E) : Colors.white70,
+                                      fontSize: active ? 13 : 10.5,
+                                      fontWeight: active ? FontWeight.w900 : FontWeight.w600,
+                                      shadows: const [Shadow(color: Colors.black87, blurRadius: 6)],
                                     ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '${sp}x',
-                                      style: TextStyle(
-                                        color: active ? const Color(0xFFEA883E) : Colors.white54,
-                                        fontSize: active ? 11 : 9.5,
-                                        fontWeight: active ? FontWeight.w900 : FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
+                                  ),
+                                );
+                              }).toList(),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.fast_forward_rounded, color: Color(0xFFEA883E), size: 15),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${_holdSpeed}x',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w900,
+                                    shadows: [Shadow(color: Colors.black87, blurRadius: 6)],
+                                  ),
                                 ),
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                      ),
+                              ],
+                            ),
                     ),
                   ),
                 ),
@@ -1036,7 +1109,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
 
           // 5. Netflix-Style Full Overlay Controls (Works identically in Portrait & Fullscreen Landscape!)
-          if (_showControls)
+          if (_showControls && !_isLocked && !_inPip)
             SafeArea(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1246,6 +1319,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                             Row(
                               children: [
+                                IconButton(
+                                  icon: const Icon(Icons.lock_open_rounded, color: Colors.white, size: 22),
+                                  tooltip: 'Lock Controls',
+                                  onPressed: () {
+                                    setState(() {
+                                      _isLocked = true;
+                                      _showUnlockBtn = true;
+                                      _showControls = false;
+                                    });
+                                    _flashHud('🔒 স্ক্রিন লক হয়েছে');
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white, size: 22),
+                                  tooltip: 'Floating Mini Player (PiP)',
+                                  onPressed: _enterPip,
+                                ),
                                 IconButton(
                                   icon: Icon(_fillScreen ? Icons.fit_screen : Icons.aspect_ratio, color: Colors.white, size: 22),
                                   tooltip: 'Zoom / Fit',

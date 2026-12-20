@@ -2241,7 +2241,7 @@ body[data-theme="light"] .shelf-pill.active {
   left: 0;
   right: 0;
   height: 4px;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 99px;
 }
 
@@ -2853,10 +2853,10 @@ body[data-theme="light"] .shelf-pill.active {
   height: 4px;
   width: 0%;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.65);
   pointer-events: none;
   z-index: 1;
-  transition: width 0.25s linear;
+  transition: width 0.2s linear;
 }
 .nf-seek-fill {
   z-index: 2;

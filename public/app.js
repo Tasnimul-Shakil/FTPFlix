@@ -781,7 +781,11 @@ function renderNetflixPopovers() {
     { v: 1, label: 'Normal' },
     { v: 1.25, label: '1.25x' },
     { v: 1.5, label: '1.5x' },
+    { v: 1.75, label: '1.75x' },
     { v: 2, label: '2x' },
+    { v: 2.25, label: '2.25x' },
+    { v: 2.5, label: '2.5x' },
+    { v: 3, label: '3x' },
   ].forEach((opt) => {
     const b = document.createElement('button');
     b.className = `nf-pop-item ${cinema.speed === opt.v ? 'active' : ''}`;
@@ -2419,15 +2423,25 @@ document.addEventListener('keydown', (e) => {
     resetHideControlsTimer();
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
-    const target = getCurrentPlaybackSec() + 10;
-    showCinemaHud(`⏩ +10s (${formatTime(target)})`);
-    startCinemaStreamAt(target);
+    const target = getCurrentPlaybackSec() + 5;
+    const localTarget = target - (cinema.directPlay ? 0 : cinema.offsetSec);
+    showCinemaHud(`⏩ +5s (${formatTime(target)})`);
+    if (cinemaVideo.buffered && cinemaVideo.buffered.length > 0 && localTarget >= cinemaVideo.buffered.start(0) && localTarget <= cinemaVideo.buffered.end(cinemaVideo.buffered.length - 1) - 0.5) {
+      cinemaVideo.currentTime = localTarget;
+    } else {
+      startCinemaStreamAt(target);
+    }
     resetHideControlsTimer();
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
-    const target = Math.max(0, getCurrentPlaybackSec() - 10);
-    showCinemaHud(`⏪ -10s (${formatTime(target)})`);
-    startCinemaStreamAt(target);
+    const target = Math.max(0, getCurrentPlaybackSec() - 5);
+    const localTarget = target - (cinema.directPlay ? 0 : cinema.offsetSec);
+    showCinemaHud(`⏪ -5s (${formatTime(target)})`);
+    if (cinemaVideo.buffered && cinemaVideo.buffered.length > 0 && localTarget >= cinemaVideo.buffered.start(0) && localTarget <= cinemaVideo.buffered.end(cinemaVideo.buffered.length - 1) - 0.5) {
+      cinemaVideo.currentTime = localTarget;
+    } else {
+      startCinemaStreamAt(target);
+    }
     resetHideControlsTimer();
   } else if (e.key === 'ArrowUp') {
     e.preventDefault();
