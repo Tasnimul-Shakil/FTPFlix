@@ -1622,8 +1622,17 @@ function handleSubtitleStream(req, res, reqUrl) {
     return;
   }
 
-  const inputSource = isLocalDownloadPath(sourceUrl) ? resolveLocalDownloadPath(sourceUrl) : new URL(sourceUrl).href;
-  const args = ['-hide_banner', '-loglevel', 'error'];
+  const isLocal = isLocalDownloadPath(sourceUrl);
+  const inputSource = isLocal ? resolveLocalDownloadPath(sourceUrl) : new URL(sourceUrl).href;
+  const args = [
+    '-hide_banner',
+    '-loglevel', 'error',
+    '-probesize', '1500000',
+    '-analyzeduration', '1500000',
+  ];
+  if (!isLocal) {
+    args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '3');
+  }
   if (start > 0) args.push('-ss', String(start));
   args.push('-i', inputSource);
   if (!externalSubUrl && subStreamIdx !== null && subStreamIdx !== '') {

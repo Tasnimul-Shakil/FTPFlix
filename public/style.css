@@ -2865,3 +2865,14 @@ body[data-theme="light"] .shelf-pill.active {
   position: relative;
   z-index: 3;
 }
+
+/* Crisp high-contrast Cinema Subtitles (always above controls!) */
+#cinemaVideo::cue {
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.72);
+  font-size: 1.18rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+  border-radius: 6px;
+}

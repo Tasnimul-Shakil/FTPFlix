@@ -965,29 +965,39 @@ function openCinemaPlayer({ videoUrl, title, subtitleUrl, probe, episodes, poste
 
 function loadCinemaSubtitleTrack() {
   const video = el('cinemaVideo');
+  if (video.textTracks) {
+    for (let i = 0; i < video.textTracks.length; i++) {
+      video.textTracks[i].mode = 'disabled';
+    }
+  }
   video.querySelectorAll('track').forEach((t) => t.remove());
 
   if (cinema.subtitleChoice === 'off') return;
   let subApiUrl = null;
   if (cinema.subtitleChoice === 'external' && cinema.externalSubUrl) {
-    subApiUrl = `/api/media/subtitle?external=${encodeURIComponent(cinema.externalSubUrl)}&start=${Math.floor(cinema.offsetSec)}`;
+    subApiUrl = `/api/media/subtitle?external=${encodeURIComponent(cinema.externalSubUrl)}&start=${Math.floor(cinema.offsetSec)}&_t=${Date.now()}`;
   } else if (cinema.subtitleChoice.startsWith('stream:')) {
     const streamIdx = cinema.subtitleChoice.split(':')[1];
-    subApiUrl = `/api/media/subtitle?url=${encodeURIComponent(cinema.videoUrl)}&stream=${streamIdx}&start=${Math.floor(cinema.offsetSec)}`;
+    subApiUrl = `/api/media/subtitle?url=${encodeURIComponent(cinema.videoUrl)}&stream=${streamIdx}&start=${Math.floor(cinema.offsetSec)}&_t=${Date.now()}`;
   }
 
   if (subApiUrl) {
     const track = document.createElement('track');
     track.kind = 'subtitles';
     track.label = 'Subtitle';
+    track.srclang = 'en';
     track.src = subApiUrl;
     track.default = true;
+    const activate = () => {
+      try {
+        if (track.track) track.track.mode = 'showing';
+      } catch {}
+    };
+    track.addEventListener('load', activate);
     video.appendChild(track);
-    setTimeout(() => {
-      if (video.textTracks && video.textTracks[0]) {
-        video.textTracks[0].mode = 'showing';
-      }
-    }, 200);
+    activate();
+    setTimeout(activate, 350);
+    setTimeout(activate, 1200);
   }
 }
 
@@ -2947,10 +2957,10 @@ el('closeAboutDevModal')?.addEventListener('click', () => {
 });
 el('copyBkashBtn')?.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText('01515214709');
-    showToast('✅ বিকাশ নাম্বার কপি হয়েছে: 01515214709', 2600);
+    await navigator.clipboard.writeText('01515608212');
+    showToast('✅ বিকাশ নাম্বার কপি হয়েছে: 01515608212', 2600);
   } catch {
-    showToast('💖 bKash: 01515214709', 3500);
+    showToast('💖 bKash: 01515608212', 3500);
   }
 });
 

@@ -1075,7 +1075,7 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '01515214709',
+                            '01515608212',
                             style: TextStyle(color: c.text, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 0.6),
                           ),
                         ],
@@ -1089,10 +1089,10 @@ class _FtpFlixAppState extends State<FtpFlixApp> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
                       ),
                       onPressed: () {
-                        Clipboard.setData(const ClipboardData(text: '01515214709'));
+                        Clipboard.setData(const ClipboardData(text: '01515608212'));
                         ScaffoldMessenger.of(ctx).showSnackBar(
                           SnackBar(
-                            content: Text(isBn ? '✅ বিকাশ নাম্বার কপি হয়েছে: 01515214709' : '✅ bKash number copied: 01515214709'),
+                            content: Text(isBn ? '✅ বিকাশ নাম্বার কপি হয়েছে: 01515608212' : '✅ bKash number copied: 01515608212'),
                             duration: const Duration(seconds: 2),
                           ),
                         );

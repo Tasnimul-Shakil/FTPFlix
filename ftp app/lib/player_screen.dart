@@ -812,11 +812,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Native Hardware Video Surface
+          // 1. Native Hardware Video Surface (with crisp elevated subtitles above controls!)
           Video(
             controller: _controller,
             controls: NoVideoControls,
             fit: _fillScreen ? BoxFit.cover : BoxFit.contain,
+            subtitleViewConfiguration: SubtitleViewConfiguration(
+              style: const TextStyle(
+                height: 1.35,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+                backgroundColor: Color(0xAA000000),
+                shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+              ),
+              textAlign: TextAlign.center,
+              padding: EdgeInsets.fromLTRB(24, 0, 24, _showControls ? 96 : 24),
+            ),
           ),
 
           // 2. Tap, Double-Tap, Hold-2x, Horizontal Seek & Vertical Swipe Gesture Layer
@@ -1264,42 +1276,77 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           children: [
                             Text(_fmt(_position), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
                             Expanded(
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(99),
-                                      child: LinearProgressIndicator(
-                                        value: _duration.inSeconds > 0
-                                            ? (_buffered.inSeconds / _duration.inSeconds).clamp(0.0, 1.0)
-                                            : 0.0,
-                                        minHeight: 3.5,
-                                        backgroundColor: Colors.white24,
-                                        valueColor: const AlwaysStoppedAnimation<Color>(Colors.white60),
-                                      ),
-                                    ),
-                                  ),
-                                  SliderTheme(
-                                    data: SliderTheme.of(context).copyWith(
-                                      activeTrackColor: const Color(0xFFE50914),
-                                      inactiveTrackColor: Colors.transparent,
-                                      thumbColor: const Color(0xFFE50914),
-                                      trackHeight: 3.5,
-                                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                                    ),
-                                    child: Slider(
-                                      value: curSec,
-                                      min: 0,
-                                      max: maxSec,
-                                      onChanged: (v) {
-                                        _player.seek(Duration(seconds: v.toInt()));
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                child: LayoutBuilder(
+                                  builder: (_, barBox) {
+                                    final totalW = barBox.maxWidth;
+                                    final playedFrac = maxSec > 0 ? (curSec / maxSec).clamp(0.0, 1.0) : 0.0;
+                                    final bufFrac = _duration.inSeconds > 0
+                                        ? (_buffered.inSeconds / _duration.inSeconds).clamp(playedFrac, 1.0)
+                                        : playedFrac;
+                                    return GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTapDown: (d) {
+                                        final frac = (d.localPosition.dx / totalW).clamp(0.0, 1.0);
+                                        _player.seek(Duration(seconds: (frac * maxSec).round()));
                                         _scheduleHide();
                                       },
-                                    ),
-                                  ),
-                                ],
+                                      onHorizontalDragUpdate: (d) {
+                                        final frac = (d.localPosition.dx / totalW).clamp(0.0, 1.0);
+                                        _player.seek(Duration(seconds: (frac * maxSec).round()));
+                                        _scheduleHide();
+                                      },
+                                      child: SizedBox(
+                                        height: 28,
+                                        child: Stack(
+                                          alignment: Alignment.centerLeft,
+                                          children: [
+                                            // 1) Unloaded background track (dark translucent)
+                                            Container(
+                                              width: totalW,
+                                              height: 3.5,
+                                              decoration: BoxDecoration(
+                                                color: Colors.white24,
+                                                borderRadius: BorderRadius.circular(99),
+                                              ),
+                                            ),
+                                            // 2) Loaded/Buffered track (off-white/grey extending AHEAD of red bar!)
+                                            Container(
+                                              width: totalW * bufFrac,
+                                              height: 3.5,
+                                              decoration: BoxDecoration(
+                                                color: Colors.white60,
+                                                borderRadius: BorderRadius.circular(99),
+                                              ),
+                                            ),
+                                            // 3) Played track (solid YouTube red from exact left edge 0!)
+                                            Container(
+                                              width: totalW * playedFrac,
+                                              height: 3.5,
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFE50914),
+                                                borderRadius: BorderRadius.circular(99),
+                                              ),
+                                            ),
+                                            // 4) Red thumb dot aligned to exact playedFrac
+                                            Positioned(
+                                              left: (totalW * playedFrac - 6.5).clamp(0.0, (totalW - 13.0).clamp(0.0, totalW)),
+                                              child: Container(
+                                                width: 13,
+                                                height: 13,
+                                                decoration: const BoxDecoration(
+                                                  color: Color(0xFFE50914),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                             Text(_fmt(_duration), style: const TextStyle(color: Colors.white70, fontSize: 12)),
