@@ -79,3 +79,13 @@ flutter build apk --release --target-platform android-arm64
 ## ❓ Troubleshooting
 - **Servers not loading?** Make sure you are connected to your local ISP/BDIX Wi-Fi or LAN (not mobile data or VPN).
 - **Windows SmartScreen warning on `.exe`?** Click **More info → Run anyway** (the `.exe` is unsigned open-source software built directly from this repository).
+
+---
+
+## ⚖️ License & Copyright
+
+Copyright © 2026 **M. Tasnimul Hoque (`BanditXLive`)**. All rights reserved.
+
+This project is released under a **Non-Commercial Source-Available License** — see the [LICENSE](./LICENSE) file for full details.
+- ✅ Free to download, use personally, and review the source code for transparency.
+- ❌ **Commercial use, selling, rebranding, ad-monetization, or removing developer credit is strictly prohibited** without written permission from the author.
